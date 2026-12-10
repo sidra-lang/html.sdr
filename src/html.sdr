@@ -1,0 +1,19 @@
+/// Pure-Sidra HTML5 template engine, Jade-style `.shtm` compiler + runtime evaluator,
+/// and `--target js` browser DOM / Islands / MVU framework (`html`).
+///
+/// Submodules:
+/// - `html.core`: `Node`, `Attr`, `EventData`, `Document`, O(N) XSS-safe `Bytes` renderer & HTML5 combinators
+/// - `html.template`: Shared Jade/Pug-style indentation `.shtm` parser, AST & `.sdr` transpiler (`compileTemplate`)
+/// - `html.eval`: Runtime variable-injection renderer (`TmplVal`, `parseJsonVal`, `renderTemplate`, `renderTemplateNode`, `renderTemplateWithPartials`)
+/// - `html.dom`: Typed `--target js` browser DOM & Web API bindings (backed by `host/dom_host.mjs`)
+/// - `html.vdom`: Pure-Sidra Virtual DOM mount, incremental diff/patch, and MVU/Islands runner
+
+pub use html.core.*
+pub use html.template.{compileTemplate}
+pub use html.eval.{
+    TmplVal, TStr, TInt, TFloat, TBool, TNull, TList, TObj,
+    tStr, tInt, tFloat, tBool, tNull, tList, tObj, tToString, tIsTruthy,
+    parseJsonVal,
+    renderTemplate, renderTemplateNode,
+    renderTemplateWithPartials, renderTemplateNodeWithPartials
+}

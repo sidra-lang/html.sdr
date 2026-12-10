@@ -1,0 +1,247 @@
+/// Typed browser DOM & Web API bindings for Sidra `--target js`.
+///
+/// Backed by the thin host glue `host/dom_host.mjs` (automatically copied into
+/// the JS output directory via `[target.js] web_assets`). Native SSG/SSR callers
+/// that only import `html` never pull in any JS host externs.
+
+use std.option.{Option, Some, None}
+use html.core.{EventData}
+
+// ============================================================================
+// Opaque Browser Resource Handles
+// ============================================================================
+
+/// Opaque handle referencing a live browser DOM node (`Element` or `Text`).
+pub opaque data DomNode(Int)
+
+/// Opaque handle referencing an attached DOM or window event listener.
+pub opaque data ListenerId(Int)
+
+/// Opaque handle referencing a scheduled `setTimeout` timer.
+pub opaque data TimerId(Int)
+
+/// Opaque handle referencing a scheduled `requestAnimationFrame` callback.
+pub opaque data RafId(Int)
+
+/// Opaque handle referencing an active `IntersectionObserver`.
+pub opaque data ObserverId(Int)
+
+// ============================================================================
+// Low-Level Host Externs (`globalThis.__sidra_dom`)
+// ============================================================================
+
+extern "js:__sidra_dom.byId" def js_byId(elemId: String): Int
+extern "js:__sidra_dom.query" def js_query(sel: String): Int
+extern "js:__sidra_dom.queryIn" def js_queryIn(parentId: Int, sel: String): Int
+extern "js:__sidra_dom.queryAllCount" def js_queryAllCount(sel: String): Int
+extern "js:__sidra_dom.queryAllAt" def js_queryAllAt(sel: String, idx: Int): Int
+extern "js:__sidra_dom.createEl" def js_createEl(tag: String): Int
+extern "js:__sidra_dom.createSvgEl" def js_createSvgEl(tag: String): Int
+extern "js:__sidra_dom.createText" def js_createText(s: String): Int
+extern "js:__sidra_dom.release" def js_release(nodeId: Int): Void
+
+extern "js:__sidra_dom.setText" def js_setText(nodeId: Int, s: String): Void
+extern "js:__sidra_dom.getText" def js_getText(nodeId: Int): String
+extern "js:__sidra_dom.setHtml" def js_setHtml(nodeId: Int, raw: String): Void
+extern "js:__sidra_dom.setAttr" def js_setAttr(nodeId: Int, name: String, value: String): Void
+extern "js:__sidra_dom.getAttr" def js_getAttr(nodeId: Int, name: String): String
+extern "js:__sidra_dom.removeAttr" def js_removeAttr(nodeId: Int, name: String): Void
+extern "js:__sidra_dom.setBoolAttr" def js_setBoolAttr(nodeId: Int, name: String, enabled: Bool): Void
+
+extern "js:__sidra_dom.addClass" def js_addClass(nodeId: Int, clsName: String): Void
+extern "js:__sidra_dom.removeClass" def js_removeClass(nodeId: Int, clsName: String): Void
+extern "js:__sidra_dom.setStyle" def js_setStyle(nodeId: Int, prop: String, value: String): Void
+extern "js:__sidra_dom.forceReflow" def js_forceReflow(nodeId: Int): Void
+
+extern "js:__sidra_dom.appendChild" def js_appendChild(parentId: Int, childId: Int): Void
+extern "js:__sidra_dom.insertBefore" def js_insertBefore(parentId: Int, childId: Int, refId: Int): Void
+extern "js:__sidra_dom.replaceChild" def js_replaceChild(parentId: Int, nextId: Int, prevId: Int): Void
+extern "js:__sidra_dom.removeChild" def js_removeChild(parentId: Int, childId: Int): Void
+extern "js:__sidra_dom.clearChildren" def js_clearChildren(parentId: Int): Void
+
+extern "js:__sidra_dom.on" def js_on(nodeId: Int, eventName: String, cb: (String, String, String, Bool) -> Void): Int
+extern "js:__sidra_dom.off" def js_off(lid: Int): Void
+
+extern "js:__sidra_dom.setTimeout" def js_setTimeout(ms: Int, cb: () -> Void): Int
+extern "js:__sidra_dom.clearTimeout" def js_clearTimeout(tid: Int): Void
+extern "js:__sidra_dom.raf" def js_raf(cb: Float -> Void): Int
+extern "js:__sidra_dom.cancelRaf" def js_cancelRaf(rid: Int): Void
+
+extern "js:__sidra_dom.reducedMotion" def js_reducedMotion(): Bool
+extern "js:__sidra_dom.winWidth" def js_winWidth(): Int
+extern "js:__sidra_dom.winHeight" def js_winHeight(): Int
+extern "js:__sidra_dom.rectTop" def js_rectTop(nodeId: Int): Float
+extern "js:__sidra_dom.onResize" def js_onResize(cb: () -> Void): Int
+extern "js:__sidra_dom.observeIntersect" def js_observeIntersect(nodeId: Int, threshold: Float, once: Bool, cb: () -> Void): Int
+extern "js:__sidra_dom.unobserve" def js_unobserve(oid: Int): Void
+extern "js:__sidra_dom.copyText" def js_copyText(s: String, onOk: () -> Void, onErr: () -> Void): Void
+
+// ============================================================================
+// DOM Queries & Node Lifecycle
+// ============================================================================
+
+/// Look up an element by its `id` attribute (`document.getElementById`).
+pub def byId(elemId: String): Option DomNode = {
+    let raw = js_byId(elemId);
+    if (raw > 0) Some(DomNode(raw)) else None
+}
+
+/// Find the first element matching CSS selector `sel` (`document.querySelector`).
+pub def query(sel: String): Option DomNode = {
+    let raw = js_query(sel);
+    if (raw > 0) Some(DomNode(raw)) else None
+}
+
+/// Find the first descendant of `parent` matching CSS selector `sel`.
+pub def queryIn(DomNode(pid): DomNode, sel: String): Option DomNode = {
+    let raw = js_queryIn(pid, sel);
+    if (raw > 0) Some(DomNode(raw)) else None
+}
+
+/// Find all elements matching CSS selector `sel` (`document.querySelectorAll`).
+pub def queryAll(sel: String): List DomNode = {
+    let n = js_queryAllCount(sel);
+    let i = cell (n - 1);
+    let acc: Cell (List DomNode) = cell Nil;
+    while (@i >= 0) {
+        let raw = js_queryAllAt(sel, @i);
+        if (raw > 0) {
+            acc <- Cons(DomNode(raw), @acc)
+        };
+        i <- @i - 1
+    };
+    @acc
+}
+
+/// Create a new HTML DOM element (`document.createElement`).
+pub def createElement(tag: String): DomNode = DomNode(js_createEl(tag))
+
+/// Create a new SVG DOM element (`document.createElementNS`).
+pub def createSvgElement(tag: String): DomNode = DomNode(js_createSvgEl(tag))
+
+/// Create a new DOM text node (`document.createTextNode`).
+pub def createTextNode(s: String): DomNode = DomNode(js_createText(s))
+
+/// Release a detached DOM node handle from the host table so it can be garbage-collected.
+pub def releaseNode(DomNode(nid): DomNode): Void = js_release(nid)
+
+// ============================================================================
+// Content, Attributes, Classes & Styles
+// ============================================================================
+
+/// Set `textContent` on `node`.
+pub def setText(DomNode(nid): DomNode, s: String): Void = js_setText(nid, s)
+
+/// Read `textContent` of `node`.
+pub def getText(DomNode(nid): DomNode): String = js_getText(nid)
+
+/// Set `innerHTML` on `node` (reserved exclusively for explicit `RawHtml` nodes).
+pub def setRawHtml(DomNode(nid): DomNode, raw: String): Void = js_setHtml(nid, raw)
+
+/// Set an attribute on `node` (syncing `.value` when `name == "value"`).
+pub def setAttr(DomNode(nid): DomNode, name: String, value: String): Void = js_setAttr(nid, name, value)
+
+/// Read an attribute from `node`, returning `""` if absent.
+pub def getAttr(DomNode(nid): DomNode, name: String): String = js_getAttr(nid, name)
+
+/// Remove an attribute from `node`.
+pub def removeAttr(DomNode(nid): DomNode, name: String): Void = js_removeAttr(nid, name)
+
+/// Toggle a boolean attribute (and corresponding `checked`/`disabled`/`selected` property).
+pub def setBoolAttr(DomNode(nid): DomNode, name: String, enabled: Bool): Void = js_setBoolAttr(nid, name, enabled)
+
+/// Add CSS class `clsName` to `node`.
+pub def addClass(DomNode(nid): DomNode, clsName: String): Void = js_addClass(nid, clsName)
+
+/// Remove CSS class `clsName` from `node`.
+pub def removeClass(DomNode(nid): DomNode, clsName: String): Void = js_removeClass(nid, clsName)
+
+/// Toggle CSS class `clsName` on `node` based on `enabled`.
+pub def toggleClass(node: DomNode, clsName: String, enabled: Bool): Void =
+    if (enabled) addClass(node, clsName) else removeClass(node, clsName)
+
+/// Set an inline CSS style property (camelCase JS style name, e.g. `"transitionDelay"`).
+pub def setStyle(DomNode(nid): DomNode, prop: String, value: String): Void = js_setStyle(nid, prop, value)
+
+/// Force a synchronous layout reflow on `node` (useful for restarting CSS transitions).
+pub def forceReflow(DomNode(nid): DomNode): Void = js_forceReflow(nid)
+
+// ============================================================================
+// Tree Mutation
+// ============================================================================
+
+/// Append `child` to `parent`.
+pub def appendChild(DomNode(pid): DomNode, DomNode(cid): DomNode): Void = js_appendChild(pid, cid)
+
+/// Insert `child` before `refNode` under `parent`.
+pub def insertBefore(DomNode(pid): DomNode, DomNode(cid): DomNode, DomNode(rid): DomNode): Void =
+    js_insertBefore(pid, cid, rid)
+
+/// Replace `prevNode` with `nextNode` under `parent`.
+pub def replaceChild(DomNode(pid): DomNode, DomNode(nid): DomNode, DomNode(oid): DomNode): Void =
+    js_replaceChild(pid, nid, oid)
+
+/// Remove `child` from `parent`.
+pub def removeChild(DomNode(pid): DomNode, DomNode(cid): DomNode): Void = js_removeChild(pid, cid)
+
+/// Clear all child nodes under `parent`.
+pub def clearChildren(DomNode(pid): DomNode): Void = js_clearChildren(pid)
+
+// ============================================================================
+// Events, Timers, Animation, Observers & Clipboard
+// ============================================================================
+
+/// Attach a DOM event listener on `node` and return its removable `ListenerId`.
+pub def on(DomNode(nid): DomNode, eventName: String, handler: EventData -> Void): ListenerId = {
+    let raw = js_on(nid, eventName, (evType: String, key: String, value: String, checked: Bool) -> {
+        handler(EventData {
+            eventType: evType,
+            key: key,
+            value: value,
+            checked: checked,
+        })
+    });
+    ListenerId(raw)
+}
+
+/// Detach an event listener previously registered with `on` or `onResize`.
+pub def off(ListenerId(lid): ListenerId): Void = js_off(lid)
+
+/// Schedule a one-shot callback after `ms` milliseconds (`window.setTimeout`).
+pub def setTimeout(ms: Int, cb: () -> Void): TimerId = TimerId(js_setTimeout(ms, cb))
+
+/// Cancel a scheduled timeout (`window.clearTimeout`).
+pub def clearTimeout(TimerId(tid): TimerId): Void = js_clearTimeout(tid)
+
+/// Request an animation frame callback receiving the DOMHighResTimeStamp (`requestAnimationFrame`).
+pub def requestAnimationFrame(cb: Float -> Void): RafId = RafId(js_raf(cb))
+
+/// Cancel a scheduled animation frame (`cancelAnimationFrame`).
+pub def cancelAnimationFrame(RafId(rid): RafId): Void = js_cancelRaf(rid)
+
+/// Return `true` when the user prefers reduced motion (`prefers-reduced-motion: reduce`).
+pub def prefersReducedMotion(): Bool = js_reducedMotion()
+
+/// Return current `window.innerWidth` in CSS pixels.
+pub def windowWidth(): Int = js_winWidth()
+
+/// Return current `window.innerHeight` in CSS pixels.
+pub def windowHeight(): Int = js_winHeight()
+
+/// Return `node.getBoundingClientRect().top`.
+pub def rectTop(DomNode(nid): DomNode): Float = js_rectTop(nid)
+
+/// Subscribe to `window` `resize` events.
+pub def onResize(cb: () -> Void): ListenerId = ListenerId(js_onResize(cb))
+
+/// Observe when `node` intersects the viewport at `threshold` (`0.0..1.0`).
+/// When `once` is `true`, automatically disconnects after the first intersection.
+pub def observeIntersection(DomNode(nid): DomNode, threshold: Float, once: Bool, cb: () -> Void): ObserverId =
+    ObserverId(js_observeIntersect(nid, threshold, once, cb))
+
+/// Disconnect and release an `IntersectionObserver`.
+pub def unobserve(ObserverId(oid): ObserverId): Void = js_unobserve(oid)
+
+/// Copy `text` to the system clipboard (using `navigator.clipboard` with `execCommand` fallback).
+pub def copyText(text: String, onSuccess: () -> Void, onError: () -> Void): Void =
+    js_copyText(text, onSuccess, onError)

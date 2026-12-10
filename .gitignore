@@ -1,0 +1,6 @@
+build/
+dist/
+sidra.local.toml
+*.mjs.map
+node_modules/
+.DS_Store

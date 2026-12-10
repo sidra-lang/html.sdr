@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test & JS DOM (linux-x86_64)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Clang & Z3 toolchain (Linux)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
+          sudo apt-get update
+          sudo apt-get install -y clang lld xz-utils curl ca-certificates z3
+          command -v z3
+          z3 --version
+
+      - name: Resolve Sidra compiler commit
+        id: sidra-rev
+        run: |
+          SHA="$(git ls-remote https://github.com/sidra-lang/sidra.sdr.git refs/heads/main | awk '{print $1}')"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Sidra toolchain
+        id: cache-sidra
+        uses: actions/cache@v4
+        with:
+          path: ~/.sidra
+          key: sidra-html-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sidra-rev.outputs.sha }}
+
+      - name: Build Sidra toolchain (on cache miss)
+        if: steps.cache-sidra.outputs.cache-hit != 'true'
+        run: |
+          SRC="$(mktemp -d)"
+          git -C "$SRC" init
+          git -C "$SRC" remote add origin https://github.com/sidra-lang/sidra.sdr.git
+          git -C "$SRC" fetch --depth 1 origin "${{ steps.sidra-rev.outputs.sha }}"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          make -C "$SRC" runtime stage1 stage2
+          mkdir -p "$HOME/.sidra/bin" "$HOME/.sidra/lib"
+          cp "$SRC/build/sidra2" "$HOME/.sidra/bin/sidra"
+          cp "$SRC/build/libsidra_runtime.a" "$HOME/.sidra/lib/libsidra_runtime.a"
+          rm -rf "$SRC"
+
+      - name: Add Sidra to PATH
+        run: echo "$HOME/.sidra/bin" >> "$GITHUB_PATH"
+
+      - name: Typecheck, static verify, docs, Native tests, CLI render & JS DOM tests
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: |
+          sidra check
+          sidra check --pkg html=src --src-root src src/dom.sdr
+          sidra check --pkg html=src --src-root src src/vdom.sdr
+          sidra check --pkg html=src tools/shtm.sdr
+          sidra verify
+          sidra doc html >/dev/null
+          sidra test
+          sidra test --release --no-cache
+
+          # CLI runtime render --data smoke test
+          mkdir -p /tmp/shtm_cli_smoke/partials
+          printf 'doctype html\nhtml\n  body\n    h1 {title}\n    @include badge\n' > /tmp/shtm_cli_smoke/page.shtm
+          printf 'span.badge {ver}\n' > /tmp/shtm_cli_smoke/partials/badge.shtm
+          printf '{"title":"Sidra <HTML>","ver":"v0.1.0"}' > /tmp/shtm_cli_smoke/data.json
+          sidra run --no-cache tools/shtm.sdr -- render /tmp/shtm_cli_smoke/page.shtm --data /tmp/shtm_cli_smoke/data.json --partials /tmp/shtm_cli_smoke/partials -o /tmp/shtm_cli_smoke/out.html
+          grep -q '<h1>Sidra &lt;HTML&gt;</h1><span class="badge">v0.1.0</span>' /tmp/shtm_cli_smoke/out.html
+
+          # End-to-end .shtm -> .sdr -> --target js + dom_host.mjs DOM test
+          mkdir -p build/js-test
+          sidra run --no-cache tools/shtm.sdr -- compile tests/counter.shtm -o build/js-test/test_counter_tpl.sdr
+          sidra --target js --pkg html=src --src-root build/js-test --export unmount_test_app tests/js_dom_app.sdr -o build/js-test/js_dom_app.mjs
+          test -s build/js-test/js_dom_app.mjs
+          test -s build/js-test/js_dom_app.d.ts
+          node tests/js_dom_node_test.mjs
+          rm -rf /tmp/shtm_cli_smoke build/js-test

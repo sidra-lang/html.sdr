@@ -1,0 +1,1616 @@
+/// Pure-Sidra Jade/Pug-style indentation `.shtm` template compiler (`html.template`).
+///
+/// Compiles concise, 2-space-indented `.shtm` templates into 100% strongly-typed
+/// pure Sidra `.sdr` modules targeting `html.core` (`Node` / `Attr` / `Bytes` renderer
+/// and `--target js` VDOM/Islands).
+///
+/// Zero external dependencies and zero `sys.*` imports — runs on `native`, `js`,
+/// and `wasm-gc`.
+
+use std.bytes.{Bytes, bytesWithCap, bytesPushByte, bytesPushStr, bytesToString}
+use std.list.{listRev}
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.str.{intToStr, strTrim, strStartsWith, strJoin, isAlphaByte, isAlphaNumByte}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
+use html.core.{isVoidTag}
+
+// ============================================================================
+// Template AST (Shared by Compile-Time `.sdr` Codegen & Runtime Evaluator)
+// ============================================================================
+
+data SrcLine {
+    slNum: Int,
+    slIndent: Int,
+    slRaw: String,
+    slContent: String,
+    slBlank: Bool,
+}
+
+/// Segment of an interpolated text or attribute string.
+pub data TextPart {
+    TpLit(String),
+    TpExpr(String),
+    TpRawExpr(String),
+}
+
+/// Parsed attribute on an element in a `.shtm` template.
+pub data TplAttr {
+    TaLit(String, String),
+    TaInterp(String, List TextPart),
+    TaExpr(String, String),
+    TaBool(String, String),
+    TaCondClass(String, String),
+    TaEvent(String, String),
+    TaKey(String),
+}
+
+/// Chained `@else if` or `@else` branch of an `@if` statement.
+pub data ElseBranch {
+    EbElseIf(String, List TplStmt),
+    EbElse(List TplStmt),
+}
+
+/// Pattern-matching arm inside `@match`.
+pub data MatchArm {
+    maPattern: String,
+    maBody: List TplStmt,
+}
+
+/// Statement / node in a parsed `.shtm` template AST.
+pub data TplStmt {
+    TsElem {
+        teTag: String,
+        teVoid: Bool,
+        teId: Option String,
+        teStaticClasses: List String,
+        teAttrs: List TplAttr,
+        teChildren: List TplStmt,
+    },
+    TsText(List TextPart),
+    TsExprText(String),
+    TsRawExpr(String),
+    TsRawLit(String),
+    TsDoctype(String),
+    TsInclude {
+        incName: String,
+        incArgs: List (String, String),
+        incLine: Int,
+    },
+    TsIf {
+        tiCond: String,
+        tiThen: List TplStmt,
+        tiElse: List ElseBranch,
+    },
+    TsFor {
+        tfPat: String,
+        tfIter: String,
+        tfBody: List TplStmt,
+    },
+    TsMatch {
+        tmScrut: String,
+        tmArms: List MatchArm,
+    },
+    TsLet {
+        tlPat: String,
+        tlVal: String,
+    },
+    TsRender(String),
+}
+
+data TemplateDecl {
+    tdName: String,
+    tdParams: String,
+    tdDispatch: Option String,
+    tdBody: List TplStmt,
+}
+
+data TemplateFile {
+    tfUses: List String,
+    tfDecls: List TemplateDecl,
+}
+
+// ============================================================================
+// Diagnostics & Character Predicates
+// ============================================================================
+
+def diagErr(file: String, line: Int, col: Int, msg: String): String =
+    file + ":" + intToStr(line) + ":" + intToStr(col) + ": error: " + msg
+
+def fail(msg: String): Result Void String = Err(msg)
+
+def isTagByte(b: Int): Bool =
+    isAlphaNumByte(b) || b == 45 || b == 58 || b == 95
+
+def isClassIdByte(b: Int): Bool =
+    isAlphaNumByte(b) || b == 45 || b == 95
+
+def isAttrNameByte(b: Int): Bool =
+    isAlphaNumByte(b) || b == 45 || b == 58 || b == 95 || b == 64 || b == 46
+
+def isBoolHtmlAttr(name: String): Bool =
+    name == "disabled" || name == "checked" || name == "hidden"
+    || name == "selected" || name == "open" || name == "readonly"
+    || name == "required" || name == "multiple" || name == "novalidate"
+    || name == "crossorigin" || name == "defer" || name == "async"
+    || name == "autofocus" || name == "autoplay" || name == "controls"
+    || name == "loop" || name == "muted" || name == "playsinline"
+
+def isCommentContent(content: String): Bool =
+    strStartsWith(content, "//")
+
+def isWsByte(b: Int): Bool =
+    b == 32 || b == 9 || b == 10 || b == 13
+
+def trimRightSpaces(s: String): String = {
+    let end = cell strLen(s);
+    while (@end > 0) {
+        let b = strByteAt(s, @end - 1);
+        if (b == 32 || b == 9 || b == 13) {
+            end <- @end - 1
+        } else {
+            break
+        }
+    };
+    strSlice(s, 0, @end)
+}
+
+// ============================================================================
+// Line Splitting & Indentation Analysis
+// ============================================================================
+
+def splitSourceLines(src: String, file: String): Result (Vec SrcLine) String = {
+    let lines: Vec SrcLine = vecNew();
+    let n = strLen(src);
+    let pos = cell 0;
+    let lineNum = cell 1;
+
+    while (@pos <= n) {
+        let start = @pos;
+        let end = cell start;
+        while (@end < n && strByteAt(src, @end) != 10) {
+            end <- @end + 1
+        };
+        let rawEnd =
+            if (@end > start && strByteAt(src, @end - 1) == 13) @end - 1
+            else @end;
+        let raw = strSlice(src, start, rawEnd);
+        let rawLen = strLen(raw);
+        let ind = cell 0;
+        let sawTab = cell false;
+        while (@ind < rawLen) {
+            let b = strByteAt(raw, @ind);
+            if (b == 32) {
+                ind <- @ind + 1
+            } else if (b == 9) {
+                sawTab <- true;
+                break
+            } else {
+                break
+            }
+        };
+        if (@sawTab) {
+            fail(diagErr(file, @lineNum, @ind + 1, "tabs are not allowed in indentation; use 2 spaces"))?
+        };
+        let content = strSlice(raw, @ind, rawLen);
+        let isBlank = strLen(strTrim(content)) == 0;
+        vecPush(lines, SrcLine {
+            slNum: @lineNum,
+            slIndent: @ind,
+            slRaw: raw,
+            slContent: content,
+            slBlank: isBlank,
+        });
+        lineNum <- @lineNum + 1;
+        if (@end >= n) {
+            break
+        } else {
+            pos <- @end + 1
+        }
+    };
+    Ok(lines)
+}
+
+// ============================================================================
+// String Interpolation (`{expr}`, `{!rawExpr}`, `\{`, `\}`)
+// ============================================================================
+
+def parseTextInterpolation(
+    s: String,
+    allowRaw: Bool,
+    file: String,
+    lineNum: Int,
+    colBase: Int
+): Result (List TextPart) String = {
+    let n = strLen(s);
+    let i = cell 0;
+    let partsRev: Cell (List TextPart) = cell Nil;
+    let litBuf = cell (bytesWithCap(n));
+    let flush = () -> {
+        let cur = bytesToString(@litBuf);
+        if (strLen(cur) > 0) {
+            partsRev <- Cons(TpLit(cur), @partsRev);
+            litBuf <- bytesWithCap(32)
+        }
+    };
+
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 92 && idx + 1 < n) {
+            let nxt = strByteAt(s, idx + 1);
+            if (nxt == 123 || nxt == 125 || nxt == 92) {
+                bytesPushByte(@litBuf, nxt);
+                i <- idx + 2
+            } else {
+                bytesPushByte(@litBuf, b);
+                i <- idx + 1
+            }
+        } else if (b == 123) {
+            flush();
+            let exprStart = idx + 1;
+            let j = cell exprStart;
+            let depth = cell 1;
+            let inStr = cell false;
+            let inChr = cell false;
+            while (@j < n && @depth > 0) {
+                let c = strByteAt(s, @j);
+                if (@inStr) {
+                    if (c == 92 && @j + 1 < n) { j <- @j + 2 }
+                    else {
+                        if (c == 34) { inStr <- false };
+                        j <- @j + 1
+                    }
+                } else if (@inChr) {
+                    if (c == 92 && @j + 1 < n) { j <- @j + 2 }
+                    else {
+                        if (c == 39) { inChr <- false };
+                        j <- @j + 1
+                    }
+                } else if (c == 34) {
+                    inStr <- true;
+                    j <- @j + 1
+                } else if (c == 39) {
+                    inChr <- true;
+                    j <- @j + 1
+                } else if (c == 123) {
+                    depth <- @depth + 1;
+                    j <- @j + 1
+                } else if (c == 125) {
+                    depth <- @depth - 1;
+                    j <- @j + 1
+                } else {
+                    j <- @j + 1
+                }
+            };
+            if (@depth != 0) {
+                fail(diagErr(file, lineNum, colBase + idx, "unclosed '{' in string interpolation"))?
+            };
+            let rawInner = strTrim(strSlice(s, exprStart, @j - 1));
+            if (strLen(rawInner) == 0) {
+                fail(diagErr(file, lineNum, colBase + idx, "empty '{}' interpolation"))?
+            };
+            if (allowRaw && strStartsWith(rawInner, "!")) {
+                let expr = strTrim(strSlice(rawInner, 1, strLen(rawInner)));
+                if (strLen(expr) == 0) {
+                    fail(diagErr(file, lineNum, colBase + idx, "empty '{!}' raw interpolation"))?
+                };
+                partsRev <- Cons(TpRawExpr(expr), @partsRev)
+            } else {
+                partsRev <- Cons(TpExpr(rawInner), @partsRev)
+            };
+            i <- @j
+        } else {
+            bytesPushByte(@litBuf, b);
+            i <- idx + 1
+        }
+    };
+    flush();
+    Ok(listRev(@partsRev))
+}
+
+// ============================================================================
+// Attribute List Parser (`(...)`, single-line or multi-line)
+// ============================================================================
+
+def looksLikeAttrStart(s: String, start: Int): Bool = {
+    let n = strLen(s);
+    if (start >= n) {
+        false
+    } else if (strStartsWith(strSlice(s, start, n), "@on:") || strStartsWith(strSlice(s, start, n), "@key=")) {
+        true
+    } else {
+        let i = cell start;
+        let first = strByteAt(s, start);
+        if (!(isAlphaByte(first) || first == 95 || first == 63)) {
+            false
+        } else {
+            while (@i < n && (isAttrNameByte(strByteAt(s, @i)) || strByteAt(s, @i) == 63)) {
+                i <- @i + 1
+            };
+            // Must be immediately followed by `=` (and NOT `==`)
+            @i < n && strByteAt(s, @i) == 61 && (@i + 1 >= n || strByteAt(s, @i + 1) != 61)
+        }
+    }
+}
+
+def skipSpacesAndCommas(s: String, pos: Int): Int = {
+    let n = strLen(s);
+    let i = cell pos;
+    while (@i < n) {
+        let b = strByteAt(s, @i);
+        if (isWsByte(b) || b == 44) {
+            i <- @i + 1
+        } else {
+            break
+        }
+    };
+    @i
+}
+
+def parseQuotedString(s: String, start: Int, quoteByte: Int, file: String, lineNum: Int): Result (String, Int) String = {
+    let n = strLen(s);
+    let out = bytesWithCap(32);
+    let i = cell (start + 1);
+    let closed = cell false;
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 92 && idx + 1 < n) {
+            let nxt = strByteAt(s, idx + 1);
+            if (nxt == 110) { bytesPushByte(out, 10); i <- idx + 2 }
+            else if (nxt == 114) { bytesPushByte(out, 13); i <- idx + 2 }
+            else if (nxt == 116) { bytesPushByte(out, 9); i <- idx + 2 }
+            else if (nxt == quoteByte) { bytesPushByte(out, quoteByte); i <- idx + 2 }
+            else if (nxt == 92) { bytesPushByte(out, 92); i <- idx + 2 }
+            else if (nxt == 123 || nxt == 125) {
+                // Keep `\{` and `\}` for downstream interpolation scanner
+                bytesPushByte(out, 92);
+                bytesPushByte(out, nxt);
+                i <- idx + 2
+            } else {
+                bytesPushByte(out, nxt);
+                i <- idx + 2
+            }
+        } else if (b == quoteByte) {
+            closed <- true;
+            i <- idx + 1;
+            break
+        } else {
+            bytesPushByte(out, b);
+            i <- idx + 1
+        }
+    };
+    if (!@closed) {
+        Err(diagErr(file, lineNum, start + 1, "unterminated string literal in attribute"))
+    } else {
+        Ok((bytesToString(out), @i))
+    }
+}
+
+def scanAttrExpr(s: String, start: Int, file: String, lineNum: Int): Result (String, Int) String = {
+    let n = strLen(s);
+    let i = cell start;
+    let pDepth = cell 0;
+    let bDepth = cell 0;
+    let cDepth = cell 0;
+    let inStr = cell false;
+    let inChr = cell false;
+
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (@inStr) {
+            if (b == 92 && idx + 1 < n) { i <- idx + 2 }
+            else {
+                if (b == 34) { inStr <- false };
+                i <- idx + 1
+            }
+        } else if (@inChr) {
+            if (b == 92 && idx + 1 < n) { i <- idx + 2 }
+            else {
+                if (b == 39) { inChr <- false };
+                i <- idx + 1
+            }
+        } else if (b == 34) {
+            inStr <- true;
+            i <- idx + 1
+        } else if (b == 39) {
+            inChr <- true;
+            i <- idx + 1
+        } else if (b == 40) {
+            pDepth <- @pDepth + 1;
+            i <- idx + 1
+        } else if (b == 41) {
+            if (@pDepth == 0 && @bDepth == 0 && @cDepth == 0) {
+                break
+            };
+            pDepth <- @pDepth - 1;
+            i <- idx + 1
+        } else if (b == 91) {
+            bDepth <- @bDepth + 1;
+            i <- idx + 1
+        } else if (b == 93) {
+            bDepth <- @bDepth - 1;
+            i <- idx + 1
+        } else if (b == 123) {
+            cDepth <- @cDepth + 1;
+            i <- idx + 1
+        } else if (b == 125) {
+            cDepth <- @cDepth - 1;
+            i <- idx + 1
+        } else if (@pDepth == 0 && @bDepth == 0 && @cDepth == 0) {
+            if (b == 44 || b == 10) {
+                break
+            } else if (b == 32 || b == 9) {
+                let k = cell (idx + 1);
+                while (@k < n && (strByteAt(s, @k) == 32 || strByteAt(s, @k) == 9)) {
+                    k <- @k + 1
+                };
+                if (@k >= n || strByteAt(s, @k) == 44 || strByteAt(s, @k) == 10 || looksLikeAttrStart(s, @k)) {
+                    break
+                };
+                i <- @k
+            } else {
+                i <- idx + 1
+            }
+        } else {
+            i <- idx + 1
+        }
+    };
+    if (@inStr || @inChr || @pDepth != 0 || @bDepth != 0 || @cDepth != 0) {
+        fail(diagErr(file, lineNum, start + 1, "unbalanced delimiters in attribute expression"))?
+    };
+    let expr = strTrim(strSlice(s, start, @i));
+    if (strLen(expr) == 0) {
+        Err(diagErr(file, lineNum, start + 1, "expected expression after '=' in attribute"))
+    } else {
+        Ok((expr, @i))
+    }
+}
+
+def parseAttrBody(body: String, file: String, lineNum: Int): Result (List TplAttr) String = {
+    let n = strLen(body);
+    let pos = cell 0;
+    let attrsRev: Cell (List TplAttr) = cell Nil;
+
+    while (@pos < n) {
+        pos <- skipSpacesAndCommas(body, @pos);
+        if (@pos >= n) { break };
+        let nameStart = @pos;
+        let isExplicitBool = strByteAt(body, nameStart) == 63;
+        let scanStart = if (isExplicitBool) nameStart + 1 else nameStart;
+        let i = cell scanStart;
+        while (@i < n && isAttrNameByte(strByteAt(body, @i))) {
+            i <- @i + 1
+        };
+        if (@i == scanStart) {
+            fail(diagErr(file, lineNum, nameStart + 1, "unexpected token in attribute list near '" + strSlice(body, nameStart, n) + "'"))?
+        };
+        let rawName = strSlice(body, scanStart, @i);
+        // Skip optional spaces before '='
+        let eqPos = cell @i;
+        while (@eqPos < n && (strByteAt(body, @eqPos) == 32 || strByteAt(body, @eqPos) == 9)) {
+            eqPos <- @eqPos + 1
+        };
+        if (@eqPos >= n || strByteAt(body, @eqPos) != 61) {
+            // Bare boolean attribute (e.g. `disabled`, `crossorigin`)
+            if (strStartsWith(rawName, "@on:") || rawName == "@key" || strStartsWith(rawName, "class:")) {
+                fail(diagErr(file, lineNum, nameStart + 1, "attribute '" + rawName + "' requires '=expr'"))?
+            };
+            attrsRev <- Cons(TaBool(rawName, "true"), @attrsRev);
+            pos <- @i
+        } else {
+            let valStart = cell (@eqPos + 1);
+            while (@valStart < n && (strByteAt(body, @valStart) == 32 || strByteAt(body, @valStart) == 9)) {
+                valStart <- @valStart + 1
+            };
+            if (@valStart >= n) {
+                fail(diagErr(file, lineNum, @eqPos + 1, "expected value after '=' for attribute '" + rawName + "'"))?
+            };
+            let firstValByte = strByteAt(body, @valStart);
+            if (strStartsWith(rawName, "@on:")) {
+                let evName = strSlice(rawName, 4, strLen(rawName));
+                if (strLen(evName) == 0) {
+                    fail(diagErr(file, lineNum, nameStart + 1, "missing event name after '@on:'"))?
+                };
+                let (expr, nextPos) = scanAttrExpr(body, @valStart, file, lineNum)?;
+                attrsRev <- Cons(TaEvent(evName, expr), @attrsRev);
+                pos <- nextPos
+            } else if (rawName == "@key") {
+                let (expr, nextPos) = scanAttrExpr(body, @valStart, file, lineNum)?;
+                attrsRev <- Cons(TaKey(expr), @attrsRev);
+                pos <- nextPos
+            } else if (strStartsWith(rawName, "class:")) {
+                let clsName = strSlice(rawName, 6, strLen(rawName));
+                if (strLen(clsName) == 0) {
+                    fail(diagErr(file, lineNum, nameStart + 1, "missing class name after 'class:'"))?
+                };
+                let (expr, nextPos) = scanAttrExpr(body, @valStart, file, lineNum)?;
+                attrsRev <- Cons(TaCondClass(clsName, expr), @attrsRev);
+                pos <- nextPos
+            } else if (isExplicitBool || isBoolHtmlAttr(rawName)) {
+                let (expr, nextPos) = scanAttrExpr(body, @valStart, file, lineNum)?;
+                attrsRev <- Cons(TaBool(rawName, expr), @attrsRev);
+                pos <- nextPos
+            } else if (firstValByte == 34 || firstValByte == 39) {
+                let (strVal, nextPos) = parseQuotedString(body, @valStart, firstValByte, file, lineNum)?;
+                let parts = parseTextInterpolation(strVal, false, file, lineNum, @valStart + 1)?;
+                match parts {
+                    Nil -> attrsRev <- Cons(TaLit(rawName, ""), @attrsRev),
+                    Cons(TpLit(onlyLit), Nil) -> attrsRev <- Cons(TaLit(rawName, onlyLit), @attrsRev),
+                    _ -> attrsRev <- Cons(TaInterp(rawName, parts), @attrsRev),
+                };
+                pos <- nextPos
+            } else {
+                let (expr, nextPos) = scanAttrExpr(body, @valStart, file, lineNum)?;
+                attrsRev <- Cons(TaExpr(rawName, expr), @attrsRev);
+                pos <- nextPos
+            }
+        }
+    };
+    Ok(listRev(@attrsRev))
+}
+
+// ============================================================================
+// Block & Statement Parser
+// ============================================================================
+
+data Parser {
+    pFile: String,
+    pLines: Vec SrcLine,
+    pIdx: Cell Int,
+}
+
+def skipIgnorable(p: Parser): Void = {
+    let total = vecLen(p.pLines);
+    while (@p.pIdx < total) {
+        match vecGet(p.pLines, @p.pIdx) {
+            Some(ln) if (ln.slBlank || isCommentContent(ln.slContent)) -> p.pIdx <- @p.pIdx + 1,
+            _ -> break,
+        }
+    }
+}
+
+def peekLine(p: Parser): Option SrcLine = {
+    skipIgnorable(p);
+    vecGet(p.pLines, @p.pIdx)
+}
+
+def findMatchingAttrClose(p: Parser, firstRest: String, lineNum: Int): Result (String, String) String = {
+    let acc = bytesWithCap(strLen(firstRest) + 32);
+    let depth = cell 1;
+    let inStr = cell false;
+    let inChr = cell false;
+    let curLine = cell firstRest;
+    let curPos = cell 0;
+    let tailAfterClose = cell "";
+
+    while (@depth > 0) {
+        let s = @curLine;
+        let n = strLen(s);
+        let foundHere = cell false;
+        while (@curPos < n) {
+            let idx = @curPos;
+            let b = strByteAt(s, idx);
+            if (@inStr) {
+                bytesPushByte(acc, b);
+                if (b == 92 && idx + 1 < n) {
+                    bytesPushByte(acc, strByteAt(s, idx + 1));
+                    curPos <- idx + 2
+                } else {
+                    if (b == 34) { inStr <- false };
+                    curPos <- idx + 1
+                }
+            } else if (@inChr) {
+                bytesPushByte(acc, b);
+                if (b == 92 && idx + 1 < n) {
+                    bytesPushByte(acc, strByteAt(s, idx + 1));
+                    curPos <- idx + 2
+                } else {
+                    if (b == 39) { inChr <- false };
+                    curPos <- idx + 1
+                }
+            } else if (b == 34) {
+                inStr <- true;
+                bytesPushByte(acc, b);
+                curPos <- idx + 1
+            } else if (b == 39) {
+                inChr <- true;
+                bytesPushByte(acc, b);
+                curPos <- idx + 1
+            } else if (b == 40) {
+                depth <- @depth + 1;
+                bytesPushByte(acc, b);
+                curPos <- idx + 1
+            } else if (b == 41) {
+                depth <- @depth - 1;
+                if (@depth == 0) {
+                    tailAfterClose <- strSlice(s, idx + 1, n);
+                    foundHere <- true;
+                    break
+                } else {
+                    bytesPushByte(acc, b);
+                    curPos <- idx + 1
+                }
+            } else {
+                bytesPushByte(acc, b);
+                curPos <- idx + 1
+            }
+        };
+        if (@foundHere) {
+            break
+        };
+        // Need next source line
+        if (@p.pIdx >= vecLen(p.pLines)) {
+            fail(diagErr(p.pFile, lineNum, 1, "unclosed '(' in element attribute list"))?
+        };
+        match vecGet(p.pLines, @p.pIdx) {
+            Some(nextLn) -> {
+                p.pIdx <- @p.pIdx + 1;
+                bytesPushByte(acc, 10);
+                curLine <- nextLn.slContent;
+                curPos <- 0
+            },
+            None -> fail(diagErr(p.pFile, lineNum, 1, "unclosed '(' in element attribute list"))?,
+        }
+    };
+    Ok((bytesToString(acc), @tailAfterClose))
+}
+
+def collectRawTextBlock(p: Parser, minIndent: Int): String = {
+    let rawLinesRev: Cell (List String) = cell Nil;
+    let total = vecLen(p.pLines);
+    while (@p.pIdx < total) {
+        match vecGet(p.pLines, @p.pIdx) {
+            Some(ln) ->
+                if (ln.slBlank) {
+                    rawLinesRev <- Cons("", @rawLinesRev);
+                    p.pIdx <- @p.pIdx + 1
+                } else if (ln.slIndent >= minIndent) {
+                    let stripped = strSlice(ln.slRaw, minIndent, strLen(ln.slRaw));
+                    rawLinesRev <- Cons(stripped, @rawLinesRev);
+                    p.pIdx <- @p.pIdx + 1
+                } else {
+                    break
+                },
+            None -> break,
+        }
+    };
+    // Trim trailing blank lines from raw block
+    let trimmedRev = cell @rawLinesRev;
+    while (match @trimmedRev { Cons("", rest) -> { trimmedRev <- rest; true }, _ -> false }) {
+        ()
+    };
+    strJoin(listRev(@trimmedRev), "\n")
+}
+
+def findTopLevelArrow(s: String): Option Int = {
+    let n = strLen(s);
+    let i = cell 0;
+    let pDepth = cell 0;
+    let bDepth = cell 0;
+    let cDepth = cell 0;
+    let inStr = cell false;
+    let inChr = cell false;
+    let found: Cell (Option Int) = cell None;
+
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (@inStr) {
+            if (b == 92 && idx + 1 < n) { i <- idx + 2 }
+            else { if (b == 34) { inStr <- false }; i <- idx + 1 }
+        } else if (@inChr) {
+            if (b == 92 && idx + 1 < n) { i <- idx + 2 }
+            else { if (b == 39) { inChr <- false }; i <- idx + 1 }
+        } else if (b == 34) {
+            inStr <- true; i <- idx + 1
+        } else if (b == 39) {
+            inChr <- true; i <- idx + 1
+        } else if (b == 40) {
+            pDepth <- @pDepth + 1; i <- idx + 1
+        } else if (b == 41) {
+            pDepth <- @pDepth - 1; i <- idx + 1
+        } else if (b == 91) {
+            bDepth <- @bDepth + 1; i <- idx + 1
+        } else if (b == 93) {
+            bDepth <- @bDepth - 1; i <- idx + 1
+        } else if (b == 123) {
+            cDepth <- @cDepth + 1; i <- idx + 1
+        } else if (b == 125) {
+            cDepth <- @cDepth - 1; i <- idx + 1
+        } else if (@pDepth == 0 && @bDepth == 0 && @cDepth == 0 && b == 45 && idx + 1 < n && strByteAt(s, idx + 1) == 62) {
+            found <- Some(idx);
+            break
+        } else {
+            i <- idx + 1
+        }
+    };
+    @found
+}
+
+def findKeywordIn(s: String): Option Int = {
+    let n = strLen(s);
+    let i = cell 0;
+    let pDepth = cell 0;
+    let bDepth = cell 0;
+    let cDepth = cell 0;
+    let found: Cell (Option Int) = cell None;
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 40) { pDepth <- @pDepth + 1; i <- idx + 1 }
+        else if (b == 41) { pDepth <- @pDepth - 1; i <- idx + 1 }
+        else if (b == 91) { bDepth <- @bDepth + 1; i <- idx + 1 }
+        else if (b == 93) { bDepth <- @bDepth - 1; i <- idx + 1 }
+        else if (b == 123) { cDepth <- @cDepth + 1; i <- idx + 1 }
+        else if (b == 125) { cDepth <- @cDepth - 1; i <- idx + 1 }
+        else if (@pDepth == 0 && @bDepth == 0 && @cDepth == 0
+            && idx + 4 <= n
+            && strByteAt(s, idx) == 32
+            && strByteAt(s, idx + 1) == 105
+            && strByteAt(s, idx + 2) == 110
+            && strByteAt(s, idx + 3) == 32) {
+            found <- Some(idx);
+            break
+        } else {
+            i <- idx + 1
+        }
+    };
+    @found
+}
+
+def findTopLevelEq(s: String): Option Int = {
+    let n = strLen(s);
+    let i = cell 0;
+    let pDepth = cell 0;
+    let bDepth = cell 0;
+    let cDepth = cell 0;
+    let found: Cell (Option Int) = cell None;
+    while (@i < n) {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 40) { pDepth <- @pDepth + 1; i <- idx + 1 }
+        else if (b == 41) { pDepth <- @pDepth - 1; i <- idx + 1 }
+        else if (b == 91) { bDepth <- @bDepth + 1; i <- idx + 1 }
+        else if (b == 93) { bDepth <- @bDepth - 1; i <- idx + 1 }
+        else if (b == 123) { cDepth <- @cDepth + 1; i <- idx + 1 }
+        else if (b == 125) { cDepth <- @cDepth - 1; i <- idx + 1 }
+        else if (@pDepth == 0 && @bDepth == 0 && @cDepth == 0 && b == 61) {
+            found <- Some(idx);
+            break
+        } else {
+            i <- idx + 1
+        }
+    };
+    @found
+}
+
+def parseElementStmt(p: Parser, ln: SrcLine): Result TplStmt String = {
+    let s = ln.slContent;
+    let n = strLen(s);
+    let pos = cell 0;
+
+    // 1. Optional tag name (defaults to `div` when starting with `#` or `.`)
+    let tag =
+        if (strByteAt(s, 0) == 35 || strByteAt(s, 0) == 46) {
+            "div"
+        } else {
+            let i = cell 0;
+            while (@i < n && isTagByte(strByteAt(s, @i))) {
+                i <- @i + 1
+            };
+            pos <- @i;
+            strSlice(s, 0, @i)
+        };
+
+    // 2. Zero or more `#id` and `.class` shorthands (stop on trailing `.` block marker!)
+    let idOpt: Cell (Option String) = cell None;
+    let classesRev: Cell (List String) = cell Nil;
+    let isRawDotBlock = cell false;
+
+    while (@pos < n) {
+        let idx = @pos;
+        let b = strByteAt(s, idx);
+        if (b == 35) {
+            let start = idx + 1;
+            let j = cell start;
+            while (@j < n && isClassIdByte(strByteAt(s, @j))) { j <- @j + 1 };
+            if (@j == start) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + idx + 1, "expected identifier after '#'"))?
+            };
+            idOpt <- Some(strSlice(s, start, @j));
+            pos <- @j
+        } else if (b == 46) {
+            let restAfterDot = trimRightSpaces(strSlice(s, idx + 1, n));
+            if (strLen(restAfterDot) == 0) {
+                isRawDotBlock <- true;
+                pos <- n;
+                break
+            };
+            let start = idx + 1;
+            let j = cell start;
+            while (@j < n && isClassIdByte(strByteAt(s, @j))) { j <- @j + 1 };
+            if (@j == start) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + idx + 1, "expected class name after '.'"))?
+            };
+            classesRev <- Cons(strSlice(s, start, @j), @classesRev);
+            pos <- @j
+        } else {
+            break
+        }
+    };
+
+    // 3. Optional attribute list `(...)`
+    let attrs: Cell (List TplAttr) = cell Nil;
+    let tail = cell (strSlice(s, @pos, n));
+    if (!@isRawDotBlock && strLen(@tail) > 0 && strByteAt(@tail, 0) == 40) {
+        let (attrRaw, afterClose) = findMatchingAttrClose(p, strSlice(@tail, 1, strLen(@tail)), ln.slNum)?;
+        let parsedAttrs = parseAttrBody(attrRaw, p.pFile, ln.slNum)?;
+        attrs <- parsedAttrs;
+        tail <- afterClose
+    };
+
+    // 4. Tail after tag/shorthands/attrs: `.`, `= expr`, `!= expr`, ` inline text`, or EOL
+    let tailStr = @tail;
+    let tailTrimRight = trimRightSpaces(tailStr);
+    let childrenRev: Cell (List TplStmt) = cell Nil;
+    let voidFlag = isVoidTag(tag);
+
+    if (@isRawDotBlock || tailTrimRight == ".") {
+        if (voidFlag) {
+            fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "void element '<" + tag + ">' cannot have a raw text block"))?
+        };
+        let blockText = collectRawTextBlock(p, ln.slIndent + 2);
+        if (tag == "style" || tag == "script") {
+            childrenRev <- Cons(TsRawLit(blockText), @childrenRev)
+        } else {
+            childrenRev <- Cons(TsText([TpLit(blockText)]), @childrenRev)
+        }
+    } else if (strLen(tailTrimRight) > 0) {
+        if (strStartsWith(tailStr, "!=")) {
+            if (voidFlag) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "void element '<" + tag + ">' cannot have inline content"))?
+            };
+            let expr = strTrim(strSlice(tailStr, 2, strLen(tailStr)));
+            if (strLen(expr) == 0) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected expression after '!='"))?
+            };
+            childrenRev <- Cons(TsRawExpr(expr), @childrenRev)
+        } else if (strStartsWith(tailStr, "=")) {
+            if (voidFlag) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "void element '<" + tag + ">' cannot have inline content"))?
+            };
+            let expr = strTrim(strSlice(tailStr, 1, strLen(tailStr)));
+            if (strLen(expr) == 0) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected expression after '='"))?
+            };
+            childrenRev <- Cons(TsExprText(expr), @childrenRev)
+        } else if (strByteAt(tailStr, 0) == 32) {
+            if (voidFlag) {
+                fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "void element '<" + tag + ">' cannot have inline text"))?
+            };
+            let inlineText = strSlice(tailStr, 1, strLen(tailStr));
+            let parts = parseTextInterpolation(inlineText, true, p.pFile, ln.slNum, ln.slIndent + @pos + 2)?;
+            childrenRev <- Cons(TsText(parts), @childrenRev)
+        } else {
+            fail(diagErr(p.pFile, ln.slNum, ln.slIndent + @pos + 1, "unexpected characters '" + tailStr + "' after element header"))?
+        }
+    };
+
+    // 5. Indented child block (if not a raw dot block)
+    if (!@isRawDotBlock && tailTrimRight != ".") {
+        match peekLine(p) {
+            Some(nxt) if (nxt.slIndent > ln.slIndent) -> {
+                if (voidFlag) {
+                    fail(diagErr(p.pFile, nxt.slNum, nxt.slIndent + 1, "void element '<" + tag + ">' cannot have children"))?
+                };
+                if (nxt.slIndent != ln.slIndent + 2) {
+                    fail(diagErr(p.pFile, nxt.slNum, nxt.slIndent + 1, "expected indentation of " + intToStr(ln.slIndent + 2) + " spaces, found " + intToStr(nxt.slIndent)))?
+                };
+                let kids: List TplStmt = parseBlock(p, ln.slIndent + 2)?;
+                for k in kids {
+                    childrenRev <- Cons(k, @childrenRev)
+                }
+            },
+            _ -> (),
+        }
+    };
+
+    Ok(TsElem {
+        teTag: tag,
+        teVoid: voidFlag,
+        teId: @idOpt,
+        teStaticClasses: listRev(@classesRev),
+        teAttrs: @attrs,
+        teChildren: listRev(@childrenRev),
+    })
+}
+
+def parseSingleLineStmt(p: Parser, ln: SrcLine): Result TplStmt String = {
+    let c = ln.slContent;
+    let n = strLen(c);
+    if (strStartsWith(c, "|")) {
+        let txt =
+            if (n >= 2 && strByteAt(c, 1) == 32) strSlice(c, 2, n)
+            else strSlice(c, 1, n);
+        let parts = parseTextInterpolation(txt, true, p.pFile, ln.slNum, ln.slIndent + 2)?;
+        Ok(TsText(parts))
+    } else if (strStartsWith(c, "!=")) {
+        let expr = strTrim(strSlice(c, 2, n));
+        if (strLen(expr) == 0) Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected expression after '!='"))
+        else Ok(TsRawExpr(expr))
+    } else if (strStartsWith(c, "=")) {
+        let expr = strTrim(strSlice(c, 1, n));
+        if (strLen(expr) == 0) Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected expression after '='"))
+        else Ok(TsExprText(expr))
+    } else if (c == "doctype" || strStartsWith(c, "doctype ")) {
+        let kind = if (c == "doctype") "html" else strTrim(strSlice(c, 8, n));
+        Ok(TsDoctype(if (strLen(kind) == 0) "html" else kind))
+    } else if (strStartsWith(c, "@include ")) {
+        let rest = strTrim(strSlice(c, 9, n));
+        let rn = strLen(rest);
+        let i = cell 0;
+        while (@i < rn && (isAlphaNumByte(strByteAt(rest, @i)) || strByteAt(rest, @i) == 95 || strByteAt(rest, @i) == 45 || strByteAt(rest, @i) == 47 || strByteAt(rest, @i) == 46)) {
+            i <- @i + 1
+        };
+        if (@i == 0) {
+            Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected partial name after '@include'"))
+        } else {
+            let pname = strSlice(rest, 0, @i);
+            let tail = strTrim(strSlice(rest, @i, rn));
+            if (strLen(tail) == 0) {
+                Ok(TsInclude { incName: pname, incArgs: Nil, incLine: ln.slNum })
+            } else if (strByteAt(tail, 0) == 40 && strByteAt(tail, strLen(tail) - 1) == 41) {
+                let argBody = strSlice(tail, 1, strLen(tail) - 1);
+                let parsed = parseAttrBody(argBody, p.pFile, ln.slNum)?;
+                let pairsRev: Cell (List (String, String)) = cell Nil;
+                for pa in parsed {
+                    match pa {
+                        TaLit(k, v) -> pairsRev <- Cons((k, sidraStrLit(v)), @pairsRev),
+                        TaExpr(k, e) -> pairsRev <- Cons((k, e), @pairsRev),
+                        TaBool(k, e) -> pairsRev <- Cons((k, e), @pairsRev),
+                        _ -> fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "unsupported argument syntax in '@include " + pname + "'"))?,
+                    }
+                };
+                Ok(TsInclude { incName: pname, incArgs: listRev(@pairsRev), incLine: ln.slNum })
+            } else {
+                Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "unexpected trailing tokens in '@include': '" + tail + "'"))
+            }
+        }
+    } else if (strStartsWith(c, "@render ")) {
+        let expr = strTrim(strSlice(c, 8, n));
+        if (strLen(expr) == 0) Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected Node expression after '@render'"))
+        else Ok(TsRender(expr))
+    } else if (strStartsWith(c, "@let ")) {
+        let rest = strTrim(strSlice(c, 5, n));
+        match findTopLevelEq(rest) {
+            None -> Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected '=' in '@let <pat> = <expr>'")),
+            Some(eqIdx) -> {
+                let pat = strTrim(strSlice(rest, 0, eqIdx));
+                let val = strTrim(strSlice(rest, eqIdx + 1, strLen(rest)));
+                if (strLen(pat) == 0 || strLen(val) == 0) {
+                    Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "malformed '@let' binding"))
+                } else {
+                    Ok(TsLet { tlPat: pat, tlVal: val })
+                }
+            },
+        }
+    } else if (strStartsWith(c, "@if ")) {
+        let cond = strTrim(strSlice(c, 4, n));
+        if (strLen(cond) == 0) {
+            fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected condition after '@if'"))?
+        };
+        let thenBody = parseIndentedChildBlock(p, ln.slIndent, ln.slNum, "@if")?;
+        let elseRev: Cell (List ElseBranch) = cell Nil;
+        let sawFinalElse = cell false;
+        while (!@sawFinalElse) {
+            match peekLine(p) {
+                Some(nxt) if (nxt.slIndent == ln.slIndent && strStartsWith(nxt.slContent, "@else if ")) -> {
+                    p.pIdx <- @p.pIdx + 1;
+                    let ec = strTrim(strSlice(nxt.slContent, 9, strLen(nxt.slContent)));
+                    if (strLen(ec) == 0) {
+                        fail(diagErr(p.pFile, nxt.slNum, nxt.slIndent + 1, "expected condition after '@else if'"))?
+                    };
+                    let eb = parseIndentedChildBlock(p, nxt.slIndent, nxt.slNum, "@else if")?;
+                    elseRev <- Cons(EbElseIf(ec, eb), @elseRev)
+                },
+                Some(nxt) if (nxt.slIndent == ln.slIndent && (strTrim(nxt.slContent) == "@else")) -> {
+                    p.pIdx <- @p.pIdx + 1;
+                    let eb = parseIndentedChildBlock(p, nxt.slIndent, nxt.slNum, "@else")?;
+                    elseRev <- Cons(EbElse(eb), @elseRev);
+                    sawFinalElse <- true
+                },
+                _ -> break,
+            }
+        };
+        Ok(TsIf { tiCond: cond, tiThen: thenBody, tiElse: listRev(@elseRev) })
+    } else if (strStartsWith(c, "@else")) {
+        Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "'@else' without a matching '@if' at the same indentation"))
+    } else if (strStartsWith(c, "@for ")) {
+        let rest = strTrim(strSlice(c, 5, n));
+        match findKeywordIn(rest) {
+            None -> Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected 'in' in '@for <pat> in <expr>'")),
+            Some(inIdx) -> {
+                let pat = strTrim(strSlice(rest, 0, inIdx));
+                let iterExpr = strTrim(strSlice(rest, inIdx + 4, strLen(rest)));
+                if (strLen(pat) == 0 || strLen(iterExpr) == 0) {
+                    Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "malformed '@for' loop"))
+                } else {
+                    let body = parseIndentedChildBlock(p, ln.slIndent, ln.slNum, "@for")?;
+                    Ok(TsFor { tfPat: pat, tfIter: iterExpr, tfBody: body })
+                }
+            },
+        }
+    } else if (strStartsWith(c, "@match ")) {
+        let scrut = strTrim(strSlice(c, 7, n));
+        if (strLen(scrut) == 0) {
+            fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "expected scrutinee expression after '@match'"))?
+        };
+        let armIndent = ln.slIndent + 2;
+        let armsRev: Cell (List MatchArm) = cell Nil;
+        while (true) {
+            match peekLine(p) {
+                Some(armLn) if (armLn.slIndent == armIndent) -> {
+                    p.pIdx <- @p.pIdx + 1;
+                    match findTopLevelArrow(armLn.slContent) {
+                        None -> fail(diagErr(p.pFile, armLn.slNum, armLn.slIndent + 1, "expected '<pattern> ->' arm inside '@match'"))?,
+                        Some(arrIdx) -> {
+                            let pat = strTrim(strSlice(armLn.slContent, 0, arrIdx));
+                            if (strLen(pat) == 0) {
+                                fail(diagErr(p.pFile, armLn.slNum, armLn.slIndent + 1, "empty pattern before '->' in '@match'"))?
+                            };
+                            let afterArr = strTrim(strSlice(armLn.slContent, arrIdx + 2, strLen(armLn.slContent)));
+                            let body =
+                                if (strLen(afterArr) > 0) {
+                                    let inlineLn = SrcLine {
+                                        slNum: armLn.slNum,
+                                        slIndent: armIndent + 2,
+                                        slRaw: afterArr,
+                                        slContent: afterArr,
+                                        slBlank: false,
+                                    };
+                                    let st = parseSingleLineStmt(p, inlineLn)?;
+                                    [st]
+                                } else {
+                                    parseIndentedChildBlock(p, armIndent, armLn.slNum, "match arm")?
+                                };
+                            armsRev <- Cons(MatchArm { maPattern: pat, maBody: body }, @armsRev)
+                        },
+                    }
+                },
+                Some(armLn) if (armLn.slIndent > armIndent) ->
+                    fail(diagErr(p.pFile, armLn.slNum, armLn.slIndent + 1, "unexpected indentation inside '@match' (expected " + intToStr(armIndent) + " spaces)"))?,
+                _ -> break,
+            }
+        };
+        let arms = listRev(@armsRev);
+        match arms {
+            Nil -> Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "'@match' requires at least one indented arm")),
+            _ -> Ok(TsMatch { tmScrut: scrut, tmArms: arms }),
+        }
+    } else if (strStartsWith(c, "@")) {
+        Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "unknown directive '" + c + "'"))
+    } else {
+        let first = strByteAt(c, 0);
+        if (isAlphaByte(first) || first == 35 || first == 46) {
+            parseElementStmt(p, ln)
+        } else {
+            Err(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "unexpected template syntax: '" + c + "'"))
+        }
+    }
+}
+
+def parseIndentedChildBlock(p: Parser, parentIndent: Int, parentLine: Int, label: String): Result (List TplStmt) String = {
+    let expected = parentIndent + 2;
+    match peekLine(p) {
+        Some(nxt) if (nxt.slIndent == expected) -> parseBlock(p, expected),
+        Some(nxt) if (nxt.slIndent > expected) ->
+            Err(diagErr(p.pFile, nxt.slNum, nxt.slIndent + 1, "expected indentation of " + intToStr(expected) + " spaces inside " + label + ", found " + intToStr(nxt.slIndent))),
+        _ -> Err(diagErr(p.pFile, parentLine, parentIndent + 1, "expected indented body after " + label)),
+    }
+}
+
+def parseBlock(p: Parser, expectedIndent: Int): Result (List TplStmt) String = {
+    let stmtsRev: Cell (List TplStmt) = cell Nil;
+    while (true) {
+        match peekLine(p) {
+            None -> break,
+            Some(ln) ->
+                if (ln.slIndent < expectedIndent) {
+                    break
+                } else if (ln.slIndent > expectedIndent) {
+                    fail(diagErr(p.pFile, ln.slNum, ln.slIndent + 1, "unexpected indentation: expected " + intToStr(expectedIndent) + " spaces, found " + intToStr(ln.slIndent)))?
+                } else {
+                    p.pIdx <- @p.pIdx + 1;
+                    let stmt = parseSingleLineStmt(p, ln)?;
+                    stmtsRev <- Cons(stmt, @stmtsRev)
+                },
+        }
+    };
+    Ok(listRev(@stmtsRev))
+}
+
+// ============================================================================
+// Top-Level File Parser (`@use`, `@template`)
+// ============================================================================
+
+def parseTemplateHeader(rest: String, file: String, lineNum: Int): Result (String, String, Option String) String = {
+    let n = strLen(rest);
+    let i = cell 0;
+    while (@i < n && (isAlphaNumByte(strByteAt(rest, @i)) || strByteAt(rest, @i) == 95)) {
+        i <- @i + 1
+    };
+    if (@i == 0) {
+        fail(diagErr(file, lineNum, 1, "expected template name after '@template'"))?
+    };
+    let name = strSlice(rest, 0, @i);
+    while (@i < n && strByteAt(rest, @i) == 32) { i <- @i + 1 };
+    if (@i >= n || strByteAt(rest, @i) != 40) {
+        fail(diagErr(file, lineNum, @i + 1, "expected '(' after template name '" + name + "'"))?
+    };
+    let paramStart = @i + 1;
+    let depth = cell 1;
+    let j = cell paramStart;
+    while (@j < n && @depth > 0) {
+        let b = strByteAt(rest, @j);
+        if (b == 40) { depth <- @depth + 1 }
+        else if (b == 41) { depth <- @depth - 1 };
+        j <- @j + 1
+    };
+    if (@depth != 0) {
+        fail(diagErr(file, lineNum, paramStart, "unclosed '(' in '@template " + name + "' parameters"))?
+    };
+    let params = strTrim(strSlice(rest, paramStart, @j - 1));
+    let tail = strTrim(strSlice(rest, @j, n));
+    if (strLen(tail) == 0) {
+        Ok((name, params, None))
+    } else if (strStartsWith(tail, "@dispatch ")) {
+        let msgTy = strTrim(strSlice(tail, 10, strLen(tail)));
+        if (strLen(msgTy) == 0) {
+            Err(diagErr(file, lineNum, @j + 1, "expected message type after '@dispatch'"))
+        } else {
+            Ok((name, params, Some(msgTy)))
+        }
+    } else {
+        Err(diagErr(file, lineNum, @j + 1, "unexpected trailing tokens in '@template' header: '" + tail + "'"))
+    }
+}
+
+def parseFile(src: String, file: String): Result TemplateFile String = {
+    let lines = splitSourceLines(src, file)?;
+    let p = Parser { pFile: file, pLines: lines, pIdx: cell 0 };
+    let usesRev: Cell (List String) = cell Nil;
+    let declsRev: Cell (List TemplateDecl) = cell Nil;
+
+    while (true) {
+        match peekLine(p) {
+            None -> break,
+            Some(ln) -> {
+                if (ln.slIndent != 0) {
+                    fail(diagErr(file, ln.slNum, ln.slIndent + 1, "top-level declarations must start at column 1"))?
+                };
+                p.pIdx <- @p.pIdx + 1;
+                if (strStartsWith(ln.slContent, "@use ")) {
+                    let clause = strTrim(strSlice(ln.slContent, 5, strLen(ln.slContent)));
+                    if (strLen(clause) == 0) {
+                        fail(diagErr(file, ln.slNum, 1, "expected module import after '@use'"))?
+                    };
+                    usesRev <- Cons(clause, @usesRev)
+                } else if (strStartsWith(ln.slContent, "@template ")) {
+                    let rest = strTrim(strSlice(ln.slContent, 10, strLen(ln.slContent)));
+                    let (name, params, dispOpt) = parseTemplateHeader(rest, file, ln.slNum)?;
+                    let body = match peekLine(p) {
+                        Some(nxt) if (nxt.slIndent == 2) -> parseBlock(p, 2)?,
+                        Some(nxt) if (nxt.slIndent > 2) -> {
+                            fail(diagErr(file, nxt.slNum, nxt.slIndent + 1, "expected 2-space indentation for '@template' body"))?;
+                            Nil
+                        },
+                        _ -> Nil,
+                    };
+                    declsRev <- Cons(TemplateDecl {
+                        tdName: name,
+                        tdParams: params,
+                        tdDispatch: dispOpt,
+                        tdBody: body,
+                    }, @declsRev)
+                } else {
+                    fail(diagErr(file, ln.slNum, 1, "expected '@use' or '@template' at top level, found '" + ln.slContent + "'"))?
+                }
+            },
+        }
+    };
+    Ok(TemplateFile {
+        tfUses: listRev(@usesRev),
+        tfDecls: listRev(@declsRev),
+    })
+}
+
+// ============================================================================
+// Pure-Sidra `.sdr` Code Generator
+// ============================================================================
+
+def sidraStrLit(s: String): String = {
+    let n = strLen(s);
+    let out = bytesWithCap(n + 8);
+    bytesPushByte(out, 34);
+    let i = cell 0;
+    while (@i < n) {
+        let b = strByteAt(s, @i);
+        if (b == 34) { bytesPushStr(out, "\\\"") }
+        else if (b == 92) { bytesPushStr(out, "\\\\") }
+        else if (b == 10) { bytesPushStr(out, "\\n") }
+        else if (b == 13) { bytesPushStr(out, "\\r") }
+        else if (b == 9) { bytesPushStr(out, "\\t") }
+        else { bytesPushByte(out, b) };
+        i <- @i + 1
+    };
+    bytesPushByte(out, 34);
+    bytesToString(out)
+}
+
+def pushIndent(out: Bytes, n: Int): Void = {
+    let i = cell 0;
+    while (@i < n) {
+        bytesPushStr(out, "  ");
+        i <- @i + 1
+    }
+}
+
+def emitStringInterpExpr(parts: List TextPart): String = match parts {
+    Nil -> "\"\"",
+    _ -> {
+        let piecesRev: Cell (List String) = cell Nil;
+        for pt in parts {
+            match pt {
+                TpLit(s) -> piecesRev <- Cons(sidraStrLit(s), @piecesRev),
+                TpExpr(e) -> piecesRev <- Cons("(" + e + ")", @piecesRev),
+                TpRawExpr(e) -> piecesRev <- Cons("(" + e + ")", @piecesRev),
+            }
+        };
+        strJoin(listRev(@piecesRev), " + ")
+    },
+}
+
+def isZeroArgLambda(expr: String): Option String = {
+    let t = strTrim(expr);
+    if (strStartsWith(t, "()")) {
+        let rest = strTrim(strSlice(t, 2, strLen(t)));
+        if (strStartsWith(rest, "->")) {
+            Some(strTrim(strSlice(rest, 2, strLen(rest))))
+        } else None
+    } else None
+}
+
+def emitEventAttr(evName: String, expr: String, hasDispatch: Bool): String = {
+    let evLit = sidraStrLit(evName);
+    if (hasDispatch) {
+        match isZeroArgLambda(expr) {
+            Some(body) -> "_h.onEvent(" + evLit + ", _ -> dispatch(" + body + "))",
+            None -> match findTopLevelArrow(expr) {
+                Some(_) -> "_h.onEvent(" + evLit + ", _shtm_ev -> dispatch((" + expr + ")(_shtm_ev)))",
+                None -> "_h.onEvent(" + evLit + ", _ -> dispatch(" + expr + "))",
+            },
+        }
+    } else {
+        match isZeroArgLambda(expr) {
+            Some(body) -> "_h.onEvent(" + evLit + ", _ -> (" + body + "))",
+            None -> match findTopLevelArrow(expr) {
+                Some(_) -> "_h.onEvent(" + evLit + ", " + expr + ")",
+                None -> "_h.onEvent(" + evLit + ", _ -> (" + expr + "))",
+            },
+        }
+    }
+}
+
+def emitAttrListExpr(
+    idOpt: Option String,
+    staticClasses: List String,
+    attrs: List TplAttr,
+    hasDispatch: Bool
+): String = {
+    let itemsRev: Cell (List String) = cell Nil;
+    match idOpt {
+        Some(idv) -> itemsRev <- Cons("_h.id(" + sidraStrLit(idv) + ")", @itemsRev),
+        None -> (),
+    };
+
+    // Collect conditional classes and explicit `class=` attribute to merge cleanly
+    let condClassesRev: Cell (List (String, String)) = cell Nil;
+    let dynClassExprsRev: Cell (List String) = cell Nil;
+    let otherAttrsRev: Cell (List TplAttr) = cell Nil;
+
+    for a in attrs {
+        match a {
+            TaCondClass(cn, expr) -> condClassesRev <- Cons((cn, expr), @condClassesRev),
+            TaLit("class", v) -> dynClassExprsRev <- Cons(sidraStrLit(v), @dynClassExprsRev),
+            TaInterp("class", pts) -> dynClassExprsRev <- Cons(emitStringInterpExpr(pts), @dynClassExprsRev),
+            TaExpr("class", e) -> dynClassExprsRev <- Cons("(" + e + ")", @dynClassExprsRev),
+            _ -> otherAttrsRev <- Cons(a, @otherAttrsRev),
+        }
+    };
+
+    let condClasses = listRev(@condClassesRev);
+    let dynClasses = listRev(@dynClassExprsRev);
+    let baseStatic = strJoin(staticClasses, " ");
+
+    // Emit unified class attribute (zero duplicate `class` attributes)
+    match (strLen(baseStatic) > 0, condClasses, dynClasses) {
+        (false, Nil, Nil) -> (),
+        (true, Nil, Nil) ->
+            itemsRev <- Cons("_h.cls(" + sidraStrLit(baseStatic) + ")", @itemsRev),
+        (_, _, Nil) -> {
+            let pairStrsRev: Cell (List String) = cell Nil;
+            if (strLen(baseStatic) > 0) {
+                pairStrsRev <- Cons("(" + sidraStrLit(baseStatic) + ", true)", @pairStrsRev)
+            };
+            for (cn, ce) in condClasses {
+                pairStrsRev <- Cons("(" + sidraStrLit(cn) + ", " + ce + ")", @pairStrsRev)
+            };
+            itemsRev <- Cons("_h.classes([" + strJoin(listRev(@pairStrsRev), ", ") + "])", @itemsRev)
+        },
+        (_, Nil, _) -> {
+            let acc = cell (if (strLen(baseStatic) > 0) sidraStrLit(baseStatic) else "");
+            for de in dynClasses {
+                if (strLen(@acc) == 0) { acc <- de }
+                else { acc <- "_h.mergeClass(" + @acc + ", " + de + ")" }
+            };
+            itemsRev <- Cons("_h.cls(" + @acc + ")", @itemsRev)
+        },
+        (_, _, _) -> {
+            let pairStrsRev: Cell (List String) = cell Nil;
+            if (strLen(baseStatic) > 0) {
+                pairStrsRev <- Cons("(" + sidraStrLit(baseStatic) + ", true)", @pairStrsRev)
+            };
+            for (cn, ce) in condClasses {
+                pairStrsRev <- Cons("(" + sidraStrLit(cn) + ", " + ce + ")", @pairStrsRev)
+            };
+            for de in dynClasses {
+                pairStrsRev <- Cons("(" + de + ", true)", @pairStrsRev)
+            };
+            itemsRev <- Cons("_h.classes([" + strJoin(listRev(@pairStrsRev), ", ") + "])", @itemsRev)
+        },
+    };
+
+    for a in listRev(@otherAttrsRev) {
+        match a {
+            TaLit(k, v) ->
+                itemsRev <- Cons("_h.attr(" + sidraStrLit(k) + ", " + sidraStrLit(v) + ")", @itemsRev),
+            TaInterp(k, pts) ->
+                itemsRev <- Cons("_h.attr(" + sidraStrLit(k) + ", " + emitStringInterpExpr(pts) + ")", @itemsRev),
+            TaExpr(k, e) ->
+                itemsRev <- Cons("_h.attr(" + sidraStrLit(k) + ", " + e + ")", @itemsRev),
+            TaBool(k, e) ->
+                itemsRev <- Cons("_h.boolAttr(" + sidraStrLit(k) + ", " + e + ")", @itemsRev),
+            TaEvent(ev, e) ->
+                itemsRev <- Cons(emitEventAttr(ev, e, hasDispatch), @itemsRev),
+            TaKey(e) ->
+                itemsRev <- Cons("_h.keyAttr(" + e + ")", @itemsRev),
+            TaCondClass(_, _) -> (),
+        }
+    };
+
+    "[" + strJoin(listRev(@itemsRev), ", ") + "]"
+}
+
+def emitTextPartsNode(out: Bytes, parts: List TextPart): Void = match parts {
+    Nil -> bytesPushStr(out, "_h.empty()"),
+    Cons(TpLit(s), Nil) -> bytesPushStr(out, "_h.text(" + sidraStrLit(s) + ")"),
+    Cons(TpExpr(e), Nil) -> bytesPushStr(out, "_h.text(" + e + ")"),
+    Cons(TpRawExpr(e), Nil) -> bytesPushStr(out, "_h.rawHtml(" + e + ")"),
+    _ -> {
+        let itemsRev: Cell (List String) = cell Nil;
+        for pt in parts {
+            match pt {
+                TpLit(s) -> itemsRev <- Cons("_h.text(" + sidraStrLit(s) + ")", @itemsRev),
+                TpExpr(e) -> itemsRev <- Cons("_h.text(" + e + ")", @itemsRev),
+                TpRawExpr(e) -> itemsRev <- Cons("_h.rawHtml(" + e + ")", @itemsRev),
+            }
+        };
+        bytesPushStr(out, "_h.fragment([" + strJoin(listRev(@itemsRev), ", ") + "])")
+    },
+}
+
+def emitStmtNode(out: Bytes, stmt: TplStmt, ind: Int, hasDispatch: Bool): Void = match stmt {
+    TsText(parts) -> emitTextPartsNode(out, parts),
+    TsExprText(e) -> bytesPushStr(out, "_h.text(" + e + ")"),
+    TsRawExpr(e) -> bytesPushStr(out, "_h.rawHtml(" + e + ")"),
+    TsRawLit(s) -> bytesPushStr(out, "_h.rawHtml(" + sidraStrLit(s) + ")"),
+    TsDoctype(kind) -> bytesPushStr(out, "_h.rawHtml(" + sidraStrLit("<!DOCTYPE " + kind + ">\n") + ")"),
+    TsInclude { incName, incArgs: _, incLine: _ } -> bytesPushStr(out, incName + "()"),
+    TsRender(e) -> bytesPushStr(out, "(" + e + ")"),
+    TsLet { tlPat: _, tlVal: _ } -> bytesPushStr(out, "_h.empty()"),
+    TsElem { teTag, teVoid, teId, teStaticClasses, teAttrs, teChildren } -> {
+        let attrsJs = emitAttrListExpr(teId, teStaticClasses, teAttrs, hasDispatch);
+        if (teVoid) {
+            bytesPushStr(out, "_h.voidElem(" + sidraStrLit(teTag) + ", " + attrsJs + ")")
+        } else {
+            match teChildren {
+                Nil -> bytesPushStr(out, "_h.elem(" + sidraStrLit(teTag) + ", " + attrsJs + ", [])"),
+                Cons(single, Nil) -> match single {
+                    TsLet { tlPat: _, tlVal: _ } ->
+                        bytesPushStr(out, "_h.elem(" + sidraStrLit(teTag) + ", " + attrsJs + ", [])"),
+                    _ -> {
+                        bytesPushStr(out, "_h.elem(" + sidraStrLit(teTag) + ", " + attrsJs + ", [\n");
+                        pushIndent(out, ind + 1);
+                        emitStmtNode(out, single, ind + 1, hasDispatch);
+                        bytesPushStr(out, "\n");
+                        pushIndent(out, ind);
+                        bytesPushStr(out, "])")
+                    },
+                },
+                _ -> {
+                    bytesPushStr(out, "_h.elem(" + sidraStrLit(teTag) + ", " + attrsJs + ", [\n");
+                    pushIndent(out, ind + 1);
+                    emitStmtListAsNode(out, teChildren, ind + 1, hasDispatch);
+                    bytesPushStr(out, "\n");
+                    pushIndent(out, ind);
+                    bytesPushStr(out, "])")
+                },
+            }
+        }
+    },
+    TsIf { tiCond, tiThen, tiElse } -> {
+        bytesPushStr(out, "if (" + tiCond + ") {\n");
+        pushIndent(out, ind + 1);
+        emitStmtListAsNode(out, tiThen, ind + 1, hasDispatch);
+        bytesPushStr(out, "\n");
+        pushIndent(out, ind);
+        bytesPushStr(out, "}");
+        let hasFinalElse = cell false;
+        for eb in tiElse {
+            match eb {
+                EbElseIf(ec, body) -> {
+                    bytesPushStr(out, " else if (" + ec + ") {\n");
+                    pushIndent(out, ind + 1);
+                    emitStmtListAsNode(out, body, ind + 1, hasDispatch);
+                    bytesPushStr(out, "\n");
+                    pushIndent(out, ind);
+                    bytesPushStr(out, "}")
+                },
+                EbElse(body) -> {
+                    hasFinalElse <- true;
+                    bytesPushStr(out, " else {\n");
+                    pushIndent(out, ind + 1);
+                    emitStmtListAsNode(out, body, ind + 1, hasDispatch);
+                    bytesPushStr(out, "\n");
+                    pushIndent(out, ind);
+                    bytesPushStr(out, "}")
+                },
+            }
+        };
+        if (!@hasFinalElse) {
+            bytesPushStr(out, " else _h.empty()")
+        }
+    },
+    TsFor { tfPat, tfIter, tfBody } -> {
+        bytesPushStr(out, "{\n");
+        pushIndent(out, ind + 1);
+        bytesPushStr(out, "let _shtm_acc: Cell (List Node) = cell Nil;\n");
+        pushIndent(out, ind + 1);
+        bytesPushStr(out, "for " + tfPat + " in (" + tfIter + ") {\n");
+        pushIndent(out, ind + 2);
+        bytesPushStr(out, "_shtm_acc <- Cons(");
+        emitStmtListAsNode(out, tfBody, ind + 2, hasDispatch);
+        bytesPushStr(out, ", @_shtm_acc)\n");
+        pushIndent(out, ind + 1);
+        bytesPushStr(out, "};\n");
+        pushIndent(out, ind + 1);
+        bytesPushStr(out, "_h.fragment(_h.revNodes(@_shtm_acc))\n");
+        pushIndent(out, ind);
+        bytesPushStr(out, "}")
+    },
+    TsMatch { tmScrut, tmArms } -> {
+        bytesPushStr(out, "match (" + tmScrut + ") {\n");
+        for arm in tmArms {
+            pushIndent(out, ind + 1);
+            bytesPushStr(out, arm.maPattern + " -> ");
+            emitStmtListAsNode(out, arm.maBody, ind + 1, hasDispatch);
+            bytesPushStr(out, ",\n")
+        };
+        pushIndent(out, ind);
+        bytesPushStr(out, "}")
+    },
+}
+
+def emitStmtListAsNode(out: Bytes, stmts: List TplStmt, ind: Int, hasDispatch: Bool): Void =
+    match stmts {
+        Nil -> bytesPushStr(out, "_h.empty()"),
+        Cons(TsLet { tlPat, tlVal }, rest) -> {
+            bytesPushStr(out, "{\n");
+            pushIndent(out, ind + 1);
+            bytesPushStr(out, "let " + tlPat + " = " + tlVal + ";\n");
+            pushIndent(out, ind + 1);
+            emitStmtListAsNode(out, rest, ind + 1, hasDispatch);
+            bytesPushStr(out, "\n");
+            pushIndent(out, ind);
+            bytesPushStr(out, "}")
+        },
+        Cons(only, Nil) -> emitStmtNode(out, only, ind, hasDispatch),
+        _ -> {
+            // Check whether any non-leading `@let` exists in this list
+            let hasMidLet = cell false;
+            for st in stmts {
+                match st {
+                    TsLet { tlPat: _, tlVal: _ } -> hasMidLet <- true,
+                    _ -> (),
+                }
+            };
+            if (!@hasMidLet) {
+                bytesPushStr(out, "_h.fragment([\n");
+                let first = cell true;
+                for st in stmts {
+                    if (!@first) { bytesPushStr(out, ",\n") };
+                    first <- false;
+                    pushIndent(out, ind + 1);
+                    emitStmtNode(out, st, ind + 1, hasDispatch)
+                };
+                bytesPushStr(out, "\n");
+                pushIndent(out, ind);
+                bytesPushStr(out, "])")
+            } else {
+                // Accumulate sequentially into a local list so mid-block `@let` scopes over subsequent siblings
+                bytesPushStr(out, "{\n");
+                pushIndent(out, ind + 1);
+                bytesPushStr(out, "let _shtm_seq: Cell (List Node) = cell Nil;\n");
+                for st in stmts {
+                    pushIndent(out, ind + 1);
+                    match st {
+                        TsLet { tlPat, tlVal } ->
+                            bytesPushStr(out, "let " + tlPat + " = " + tlVal + ";\n"),
+                        _ -> {
+                            bytesPushStr(out, "_shtm_seq <- Cons(");
+                            emitStmtNode(out, st, ind + 1, hasDispatch);
+                            bytesPushStr(out, ", @_shtm_seq);\n")
+                        },
+                    }
+                };
+                pushIndent(out, ind + 1);
+                bytesPushStr(out, "_h.fragment(_h.revNodes(@_shtm_seq))\n");
+                pushIndent(out, ind);
+                bytesPushStr(out, "}")
+            }
+        },
+    }
+
+def emitTemplateDecl(out: Bytes, decl: TemplateDecl): Void = {
+    let hasDispatch = match decl.tdDispatch { Some(_) -> true, None -> false };
+    let fullParams = match decl.tdDispatch {
+        None -> decl.tdParams,
+        Some(msgTy) ->
+            if (strLen(decl.tdParams) == 0) "dispatch: " + msgTy + " -> Void"
+            else decl.tdParams + ", dispatch: " + msgTy + " -> Void",
+    };
+    bytesPushStr(out, "/// Compiled from `.shtm` template `" + decl.tdName + "`.\n");
+    bytesPushStr(out, "pub def " + decl.tdName + "(" + fullParams + "): Node =\n");
+    pushIndent(out, 1);
+    emitStmtListAsNode(out, decl.tdBody, 1, hasDispatch);
+    bytesPushStr(out, "\n\n")
+}
+
+/// Parse a standalone Jade-style `.shtm` template body (starting at column 0)
+/// into its AST for runtime evaluation (`html.eval`) or tooling.
+pub def parseStandaloneTemplate(src: String, file: String): Result (List TplStmt) String = {
+    let lines = splitSourceLines(src, file)?;
+    let p = Parser { pFile: file, pLines: lines, pIdx: cell 0 };
+    parseBlock(p, 0)
+}
+
+/// Compile Jade/Pug-style `.shtm` template source `src` (from `file`) into a
+/// complete, strongly-typed pure Sidra `.sdr` module string.
+pub def compileTemplate(src: String, file: String): Result String String = {
+    let parsed = parseFile(src, file)?;
+    let out = bytesWithCap(strLen(src) * 2 + 256);
+    bytesPushStr(out, "// Auto-generated by html.template from " + file + " — do not edit by hand.\n\n");
+    bytesPushStr(out, "use html.core as _h\n");
+    bytesPushStr(out, "use html.core.{Node}\n");
+    for u in parsed.tfUses {
+        bytesPushStr(out, "use " + u + "\n")
+    };
+    bytesPushByte(out, 10);
+    for d in parsed.tfDecls {
+        emitTemplateDecl(out, d)
+    };
+    Ok(bytesToString(out))
+}

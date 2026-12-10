@@ -1,0 +1,21 @@
+// End-to-end Jade `.shtm` MVU Island template compiled to pure Sidra `.sdr`
+// and run in real Chromium via `--target js` + `host/dom_host.mjs`.
+
+@use std.str.{intToStr}
+
+@template CounterIsland(count: Int, items: List String, hovered: String, lastKey: String, query: String) @dispatch Int
+  .island-root(data-count=intToStr(count))
+    svg.brand-mark(width="16", height="16", viewBox="0 0 16 16")
+      rect(x="1", y="1", width="14", height="14")
+    span#count-val.count-val= intToStr(count)
+    button#btn-inc.ctrl(type="button", @on:click=1, @on:mouseenter=100) +1
+    button#btn-dec.ctrl(type="button", disabled=count <= 0, @on:click=2) -1
+    input#txt-query(type="text", value=query, @on:input=ev -> if (ev.value == "ok") 200 else 201, @on:keydown=ev -> if (ev.key == "Enter") 300 else 0)
+    span#hover-out= hovered
+    span#key-out= lastKey
+    @if count > 0
+      ul#item-list
+        @for it in items
+          li.row {it}
+    @else
+      p#empty-msg 暂无条目

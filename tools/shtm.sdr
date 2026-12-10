@@ -1,0 +1,164 @@
+/// Dual-mode CLI for `.shtm` Jade-style templates (`sidra run tools/shtm.sdr -- ...`).
+///
+/// Subcommands:
+///   render  <tpl.shtm> [--data data.json] [--partials dir] [-o out.html]
+///   compile <tpl.shtm|dir> [-o out.sdr|out_dir]
+
+use std.map.{Map, mapNew, mapInsert}
+use std.option.{Option, Some, None}
+use std.path.{pathJoin, pathStem, pathBasename}
+use std.result.{Result, Ok, Err}
+use std.str.{strEndsWith, strStartsWith}
+use sys.env.{argCount, argAt}
+use sys.fs.{readFile, writeFile, isDir, readDir, mkdirAll}
+use sys.io.{eprintLn}
+use html.template.{compileTemplate}
+use html.eval.{TmplVal, TObj, parseJsonVal, renderTemplateWithPartials}
+
+def failCli(msg: String): Result Void String = Err(msg)
+
+def printUsage(): Void = {
+    eprintLn("Usage:");
+    eprintLn("  shtm render  <tpl.shtm> [--data data.json] [--partials dir] [-o out.html]");
+    eprintLn("  shtm compile <tpl.shtm|dir> [-o out.sdr|out_dir]")
+}
+
+def collectArgs(): List String = {
+    let n = argCount();
+    let i = cell (n - 1);
+    let acc: Cell (List String) = cell Nil;
+    while (@i >= 1) {
+        acc <- Cons(argAt(@i), @acc);
+        i <- @i - 1
+    };
+    @acc
+}
+
+def loadPartialsDir(dirPath: String): Result (Map String String) String = {
+    let entries = readDir(dirPath)?;
+    let partials: Map String String = mapNew();
+    for entry in entries {
+        if (strEndsWith(entry, ".shtm")) {
+            let full = pathJoin(dirPath, entry);
+            let content = readFile(full)?;
+            let name = pathStem(entry);
+            mapInsert(partials, name, content)
+        }
+    };
+    Ok(partials)
+}
+
+def runRender(args: List String): Result Void String = {
+    let tplPath: Cell (Option String) = cell None;
+    let dataPath: Cell (Option String) = cell None;
+    let partialsDir: Cell (Option String) = cell None;
+    let outPath: Cell (Option String) = cell None;
+
+    let cur = cell args;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
+            Cons("--data", Cons(p, rest)) -> { dataPath <- Some(p); cur <- rest },
+            Cons("--partials", Cons(p, rest)) -> { partialsDir <- Some(p); cur <- rest },
+            Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+            Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+            Cons(arg, rest) -> {
+                if (strStartsWith(arg, "-")) {
+                    failCli("unknown option for 'render': " + arg)?
+                };
+                match @tplPath {
+                    None -> { tplPath <- Some(arg); cur <- rest },
+                    Some(_) -> failCli("unexpected positional argument: " + arg)?,
+                }
+            },
+            Nil -> break,
+        }
+    };
+
+    let path = match @tplPath {
+        Some(p) -> p,
+        None -> { failCli("missing <tpl.shtm> path")?; "" },
+    };
+    let src = readFile(path)?;
+    let ctx: TmplVal = match @dataPath {
+        None -> TObj(Nil),
+        Some(dp) -> {
+            let rawJson = readFile(dp)?;
+            parseJsonVal(rawJson)?
+        },
+    };
+    let partials: Map String String = match @partialsDir {
+        None -> mapNew(),
+        Some(pd) -> loadPartialsDir(pd)?,
+    };
+    let htmlOut = renderTemplateWithPartials(src, ctx, partials)?;
+    match @outPath {
+        Some(op) -> writeFile(op, htmlOut),
+        None -> { printLn(htmlOut); Ok(()) },
+    }
+}
+
+def runCompile(args: List String): Result Void String = {
+    let inPath: Cell (Option String) = cell None;
+    let outPath: Cell (Option String) = cell None;
+
+    let cur = cell args;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
+            Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+            Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+            Cons(arg, rest) -> {
+                if (strStartsWith(arg, "-")) {
+                    failCli("unknown option for 'compile': " + arg)?
+                };
+                match @inPath {
+                    None -> { inPath <- Some(arg); cur <- rest },
+                    Some(_) -> failCli("unexpected positional argument: " + arg)?,
+                }
+            },
+            Nil -> break,
+        }
+    };
+
+    let srcPath = match @inPath {
+        Some(p) -> p,
+        None -> { failCli("missing <tpl.shtm|dir> path")?; "" },
+    };
+
+    if (isDir(srcPath)) {
+        let outDir = match @outPath {
+            Some(d) -> d,
+            None -> { failCli("compiling a directory requires '-o <out_dir>'")?; "" },
+        };
+        mkdirAll(outDir)?;
+        let entries = readDir(srcPath)?;
+        for entry in entries {
+            if (strEndsWith(entry, ".shtm")) {
+                let fullIn = pathJoin(srcPath, entry);
+                let src = readFile(fullIn)?;
+                let code = compileTemplate(src, fullIn)?;
+                let outFile = pathJoin(outDir, pathStem(entry) + ".sdr");
+                writeFile(outFile, code)?
+            }
+        };
+        Ok(())
+    } else {
+        let src = readFile(srcPath)?;
+        let code = compileTemplate(src, pathBasename(srcPath))?;
+        match @outPath {
+            Some(op) -> writeFile(op, code),
+            None -> { printLn(code); Ok(()) },
+        }
+    }
+}
+
+pub def main(): Result Void String = {
+    let args = collectArgs();
+    match args {
+        Cons("render", rest) -> runRender(rest),
+        Cons("compile", rest) -> runCompile(rest),
+        _ -> {
+            printUsage();
+            Err("expected subcommand 'render' or 'compile'")
+        },
+    }
+}

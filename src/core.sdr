@@ -1,0 +1,700 @@
+/// Pure-Sidra type-safe HTML5 AST, linear-time XSS-safe renderer, and combinators.
+///
+/// Works identically across `native` (SSG / SSR with `web.sdr`), `--target js`
+/// (browser DOM / Islands via `html.vdom`), and `wasm-gc`, with zero external
+/// dependencies and zero `extern` declarations.
+
+use std.bytes.{Bytes, bytesWithCap, bytesPushByte, bytesPushStr, bytesToString}
+use std.list.{listRev}
+use std.option.{Option, Some, None}
+
+// ============================================================================
+// Core Algebraic Data Types
+// ============================================================================
+
+/// Payload delivered to browser DOM event handlers attached via `AttrEvent`.
+pub data EventData {
+    eventType: String,
+    key: String,
+    value: String,
+    checked: Bool,
+}
+
+/// An HTML attribute, boolean flag, reconciliation key, or DOM event listener.
+pub data Attr {
+    /// Key-value HTML attribute (`name="escaped-value"`).
+    AttrKv(String, String),
+    /// Boolean HTML attribute (rendered as bare `name` when `true`, omitted when `false`).
+    AttrBool(String, Bool),
+    /// Client-side DOM event handler (ignored during HTML string rendering;
+    /// bound to real DOM listeners by `html.vdom` on `--target js`).
+    AttrEvent(String, EventData -> Void),
+    /// Optional reconciliation key (ignored during HTML string rendering).
+    AttrKey(String),
+    /// Omitted attribute placeholder for conditional attribute helpers.
+    AttrNone,
+}
+
+/// Declarative HTML/SVG tree node shared across SSG, SSR, and `--target js` VDOM.
+pub data Node {
+    /// Standard HTML/SVG element rendered as `<tag ...>children</tag>`.
+    Elem { tag: String, attrs: List Attr, children: List Node },
+    /// HTML5 void element rendered as `<tag ...>` with no closing tag.
+    VoidElem { tag: String, attrs: List Attr },
+    /// Plain text node (strictly HTML-escaped during string rendering).
+    Text(String),
+    /// Explicit unescaped raw HTML fragment (use only for trusted content).
+    RawHtml(String),
+    /// Transparent group of sibling nodes (renders no wrapper element).
+    Fragment(List Node),
+    /// Empty node (renders nothing).
+    Empty,
+}
+
+/// Composable HTML5 document descriptor for SSG and SSR.
+pub data Document {
+    lang: String,
+    title: String,
+    description: Option String,
+    headExtra: List Node,
+    stylesheets: List String,
+    inlineStyles: List String,
+    bodyAttrs: List Attr,
+    body: List Node,
+    scripts: List Node,
+}
+
+// ============================================================================
+// Linear-Time HTML Escaping (`std.bytes.Bytes`)
+// ============================================================================
+
+/// Append HTML text content `s` to `out`, escaping `&`, `<`, and `>` in O(N).
+pub verified def escapeHtmlTextTo(out: Bytes, s: String): Void = {
+    let n = strLen(s);
+    let i = cell 0;
+    while (@i < n)
+        invariant 0 <= @i && @i <= n
+        decreases n - @i
+    {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 38) {
+            bytesPushStr(out, "&amp;")
+        } else if (b == 60) {
+            bytesPushStr(out, "&lt;")
+        } else if (b == 62) {
+            bytesPushStr(out, "&gt;")
+        } else {
+            bytesPushByte(out, b)
+        };
+        i <- idx + 1
+    }
+}
+
+/// Append HTML attribute value `s` to `out`, escaping `&`, `<`, `>`, `"`, and `'` in O(N).
+pub verified def escapeHtmlAttrTo(out: Bytes, s: String): Void = {
+    let n = strLen(s);
+    let i = cell 0;
+    while (@i < n)
+        invariant 0 <= @i && @i <= n
+        decreases n - @i
+    {
+        let idx = @i;
+        let b = strByteAt(s, idx);
+        if (b == 38) {
+            bytesPushStr(out, "&amp;")
+        } else if (b == 60) {
+            bytesPushStr(out, "&lt;")
+        } else if (b == 62) {
+            bytesPushStr(out, "&gt;")
+        } else if (b == 34) {
+            bytesPushStr(out, "&quot;")
+        } else if (b == 39) {
+            bytesPushStr(out, "&#39;")
+        } else {
+            bytesPushByte(out, b)
+        };
+        i <- idx + 1
+    }
+}
+
+/// Escape plain text for safe HTML element body insertion.
+pub def escapeHtmlText(s: String): String = {
+    let out = bytesWithCap(strLen(s) + 16);
+    escapeHtmlTextTo(out, s);
+    bytesToString(out)
+}
+
+/// Escape a string for safe double-quoted HTML attribute insertion.
+pub def escapeHtmlAttr(s: String): String = {
+    let out = bytesWithCap(strLen(s) + 16);
+    escapeHtmlAttrTo(out, s);
+    bytesToString(out)
+}
+
+/// Return `true` when `tag` is a standard HTML5 void element name.
+pub def isVoidTag(tag: String): Bool =
+    tag == "area" || tag == "base" || tag == "br" || tag == "col"
+    || tag == "embed" || tag == "hr" || tag == "img" || tag == "input"
+    || tag == "link" || tag == "meta" || tag == "param" || tag == "source"
+    || tag == "track" || tag == "wbr"
+
+def escapeJsDoubleQuoted(s: String): String = {
+    let n = strLen(s);
+    let out = bytesWithCap(n + 8);
+    let i = cell 0;
+    while (@i < n) {
+        let b = strByteAt(s, @i);
+        if (b == 34) {
+            bytesPushStr(out, "\\\"")
+        } else if (b == 92) {
+            bytesPushStr(out, "\\\\")
+        } else if (b == 10) {
+            bytesPushStr(out, "\\n")
+        } else if (b == 13) {
+            bytesPushStr(out, "\\r")
+        } else if (b == 60) {
+            bytesPushStr(out, "\\u003c")
+        } else {
+            bytesPushByte(out, b)
+        };
+        i <- @i + 1
+    };
+    bytesToString(out)
+}
+
+// ============================================================================
+// Linear-Time HTML Renderer
+// ============================================================================
+
+def renderAttrsTo(out: Bytes, attrs: List Attr): Void = {
+    for a in attrs {
+        match a {
+            AttrKv(k, v) ->
+                if (strLen(k) > 0) {
+                    bytesPushByte(out, 32);
+                    bytesPushStr(out, k);
+                    bytesPushStr(out, "=\"");
+                    escapeHtmlAttrTo(out, v);
+                    bytesPushByte(out, 34)
+                },
+            AttrBool(k, enabled) ->
+                if (enabled && strLen(k) > 0) {
+                    bytesPushByte(out, 32);
+                    bytesPushStr(out, k)
+                },
+            AttrEvent(_, _) -> (),
+            AttrKey(_) -> (),
+            AttrNone -> (),
+        }
+    }
+}
+
+/// Render `node` into an existing `Bytes` buffer in O(N) time.
+pub def renderHtmlTo(out: Bytes, node: Node): Void = match node {
+    Empty -> (),
+    Text(s) -> escapeHtmlTextTo(out, s),
+    RawHtml(s) -> bytesPushStr(out, s),
+    Fragment(children) -> {
+        for c in children {
+            renderHtmlTo(out, c)
+        }
+    },
+    VoidElem { tag, attrs } -> {
+        bytesPushByte(out, 60);
+        bytesPushStr(out, tag);
+        renderAttrsTo(out, attrs);
+        bytesPushByte(out, 62)
+    },
+    Elem { tag, attrs, children } -> {
+        bytesPushByte(out, 60);
+        bytesPushStr(out, tag);
+        renderAttrsTo(out, attrs);
+        bytesPushByte(out, 62);
+        for c in children {
+            renderHtmlTo(out, c)
+        };
+        bytesPushStr(out, "</");
+        bytesPushStr(out, tag);
+        bytesPushByte(out, 62)
+    },
+}
+
+/// Render `node` into an HTML `String` in O(N) time.
+pub def renderHtml(node: Node): String = {
+    let out = bytesWithCap(256);
+    renderHtmlTo(out, node);
+    bytesToString(out)
+}
+
+/// Create a default UTF-8 responsive HTML5 `Document` with `title` and `body`.
+pub def defaultDocument(docTitle: String, bodyNodes: List Node): Document = Document {
+    lang: "en",
+    title: docTitle,
+    description: None,
+    headExtra: Nil,
+    stylesheets: Nil,
+    inlineStyles: Nil,
+    bodyAttrs: Nil,
+    body: bodyNodes,
+    scripts: Nil,
+}
+
+/// Build the root `<html>` `Node` for a `Document`.
+pub def documentNode(doc: Document): Node = {
+    let headNodesRev: Cell (List Node) = cell Nil;
+    let pushHead = (n: Node) -> { headNodesRev <- Cons(n, @headNodesRev) };
+    pushHead(metaCharset("UTF-8"));
+    pushHead(metaViewport("width=device-width, initial-scale=1.0"));
+    pushHead(title([], [text(doc.title)]));
+    match doc.description {
+        Some(desc) -> pushHead(metaName("description", desc)),
+        None -> (),
+    };
+    for extra in doc.headExtra {
+        pushHead(extra)
+    };
+    for cssHref in doc.stylesheets {
+        pushHead(linkStylesheet(cssHref))
+    };
+    for cssText in doc.inlineStyles {
+        pushHead(inlineStyle(cssText))
+    };
+
+    let bodyNodesRev: Cell (List Node) = cell Nil;
+    for b in doc.body {
+        bodyNodesRev <- Cons(b, @bodyNodesRev)
+    };
+    for sc in doc.scripts {
+        bodyNodesRev <- Cons(sc, @bodyNodesRev)
+    };
+
+    html(
+        [whenAttr(strLen(doc.lang) > 0, langAttr(doc.lang))],
+        [
+            head([], listRev(@headNodesRev)),
+            body(doc.bodyAttrs, listRev(@bodyNodesRev)),
+        ]
+    )
+}
+
+/// Render a full HTML5 document prefixed with `<!DOCTYPE html>` into `out`.
+pub def renderDocumentTo(out: Bytes, doc: Document): Void = {
+    bytesPushStr(out, "<!DOCTYPE html>\n");
+    renderHtmlTo(out, documentNode(doc))
+}
+
+/// Render a full HTML5 document prefixed with `<!DOCTYPE html>` as a `String`.
+pub def renderDocument(doc: Document): String = {
+    let out = bytesWithCap(1024);
+    renderDocumentTo(out, doc);
+    bytesToString(out)
+}
+
+// ============================================================================
+// Core Node & Control-Flow Combinators
+// ============================================================================
+
+/// Construct a standard HTML/SVG element node.
+pub def elem(tag: String, attrs: List Attr, children: List Node): Node =
+    Elem { tag: tag, attrs: attrs, children: children }
+
+/// Construct an HTML5 void element node (no closing tag).
+pub def voidElem(tag: String, attrs: List Attr): Node =
+    VoidElem { tag: tag, attrs: attrs }
+
+/// Construct an escaped text node.
+pub def text(s: String): Node = Text(s)
+
+/// Construct an explicit unescaped raw HTML node.
+pub def rawHtml(s: String): Node = RawHtml(s)
+
+/// Reverse a list of `Node`s (used by generated `@for` template loops).
+pub def revNodes(xs: List Node): List Node = listRev(xs)
+
+/// Merge a static class list with a dynamic class expression, separating with a single space when both are non-empty.
+pub def mergeClass(base: String, extra: String): String =
+    if (strLen(base) == 0) extra
+    else if (strLen(extra) == 0) base
+    else base + " " + extra
+
+/// Group sibling nodes without introducing a wrapper element.
+pub def fragment(nodes: List Node): Node = Fragment(nodes)
+
+/// Empty node that renders nothing.
+pub def empty(): Node = Empty
+
+/// Render `node` when `cond` is `true`, otherwise `Empty`.
+pub def when(cond: Bool, node: Node): Node =
+    if (cond) node else Empty
+
+/// Lazily construct and render `f()` when `cond` is `true`, otherwise `Empty`.
+pub def whenLazy(cond: Bool, f: () -> Node): Node =
+    if (cond) f() else Empty
+
+/// Render `f(v)` when `opt` is `Some(v)`, otherwise `Empty`.
+pub def whenSome(opt: Option a, f: a -> Node): Node = match opt {
+    Some(v) -> f(v),
+    None -> Empty,
+}
+
+/// Map `items` into a `Fragment` of sibling nodes.
+pub def each(items: List a, f: a -> Node): Node = {
+    let accRev: Cell (List Node) = cell Nil;
+    for x in items {
+        accRev <- Cons(f(x), @accRev)
+    };
+    Fragment(listRev(@accRev))
+}
+
+/// Map `items` with their 0-based index into a `Fragment` of sibling nodes.
+pub def eachIndexed(items: List a, f: (Int, a) -> Node): Node = {
+    let accRev: Cell (List Node) = cell Nil;
+    let idx = cell 0;
+    for x in items {
+        let i = @idx;
+        accRev <- Cons(f(i, x), @accRev);
+        idx <- i + 1
+    };
+    Fragment(listRev(@accRev))
+}
+
+/// Include `a` when `cond` is `true`, otherwise `AttrNone`.
+pub def whenAttr(cond: Bool, a: Attr): Attr =
+    if (cond) a else AttrNone
+
+// ============================================================================
+// Attribute & Event Combinators
+// ============================================================================
+
+/// Key-value HTML attribute (`name="value"`).
+pub def attr(name: String, value: String): Attr = AttrKv(name, value)
+
+/// Boolean HTML attribute (present when `enabled` is `true`).
+pub def boolAttr(name: String, enabled: Bool): Attr = AttrBool(name, enabled)
+
+/// Optional reconciliation key for VDOM diffing.
+pub def keyAttr(k: String): Attr = AttrKey(k)
+
+/// `class="..."` attribute.
+pub def cls(name: String): Attr =
+    if (strLen(name) == 0) AttrNone else AttrKv("class", name)
+
+/// Build a space-separated `class="..."` attribute from `(className, enabled)` pairs.
+pub def classes(parts: List (String, Bool)): Attr = {
+    let out = bytesWithCap(64);
+    let any = cell false;
+    for (name, enabled) in parts {
+        if (enabled && strLen(name) > 0) {
+            if (@any) { bytesPushByte(out, 32) };
+            bytesPushStr(out, name);
+            any <- true
+        }
+    };
+    if (@any) AttrKv("class", bytesToString(out)) else AttrNone
+}
+
+/// `id="..."` attribute.
+pub def id(value: String): Attr = AttrKv("id", value)
+
+/// `href="..."` attribute.
+pub def href(value: String): Attr = AttrKv("href", value)
+
+/// `src="..."` attribute.
+pub def src(value: String): Attr = AttrKv("src", value)
+
+/// `rel="..."` attribute.
+pub def rel(value: String): Attr = AttrKv("rel", value)
+
+/// `target="..."` attribute.
+pub def target(value: String): Attr = AttrKv("target", value)
+
+/// `type="..."` attribute.
+pub def typeAttr(value: String): Attr = AttrKv("type", value)
+
+/// `name="..."` attribute.
+pub def nameAttr(value: String): Attr = AttrKv("name", value)
+
+/// `value="..."` attribute.
+pub def valueAttr(value: String): Attr = AttrKv("value", value)
+
+/// `placeholder="..."` attribute.
+pub def placeholder(value: String): Attr = AttrKv("placeholder", value)
+
+/// `role="..."` attribute.
+pub def role(value: String): Attr = AttrKv("role", value)
+
+/// `title="..."` attribute.
+pub def titleAttr(value: String): Attr = AttrKv("title", value)
+
+/// `alt="..."` attribute.
+pub def alt(value: String): Attr = AttrKv("alt", value)
+
+/// `scope="..."` attribute.
+pub def scope(value: String): Attr = AttrKv("scope", value)
+
+/// `lang="..."` attribute.
+pub def langAttr(value: String): Attr = AttrKv("lang", value)
+
+/// `style="..."` inline CSS attribute.
+pub def styleAttr(value: String): Attr = AttrKv("style", value)
+
+/// `width="..."` attribute.
+pub def widthAttr(value: String): Attr = AttrKv("width", value)
+
+/// `height="..."` attribute.
+pub def heightAttr(value: String): Attr = AttrKv("height", value)
+
+/// `viewBox="..."` SVG attribute.
+pub def viewBox(value: String): Attr = AttrKv("viewBox", value)
+
+/// `disabled` boolean attribute.
+pub def disabled(enabled: Bool): Attr = AttrBool("disabled", enabled)
+
+/// `checked` boolean attribute.
+pub def checked(enabled: Bool): Attr = AttrBool("checked", enabled)
+
+/// `hidden` boolean attribute.
+pub def hidden(enabled: Bool): Attr = AttrBool("hidden", enabled)
+
+/// `data-<suffix>="value"` attribute.
+pub def dataAttr(suffix: String, value: String): Attr = AttrKv("data-" + suffix, value)
+
+/// `aria-<suffix>="value"` attribute.
+pub def ariaAttr(suffix: String, value: String): Attr = AttrKv("aria-" + suffix, value)
+
+/// `aria-label="..."` attribute.
+pub def ariaLabel(value: String): Attr = AttrKv("aria-label", value)
+
+/// `aria-hidden="true"|"false"` attribute.
+pub def ariaHidden(on: Bool): Attr = AttrKv("aria-hidden", if (on) "true" else "false")
+
+/// `aria-selected="true"|"false"` attribute.
+pub def ariaSelected(on: Bool): Attr = AttrKv("aria-selected", if (on) "true" else "false")
+
+/// `aria-live="..."` attribute.
+pub def ariaLive(value: String): Attr = AttrKv("aria-live", value)
+
+/// Attach a DOM event listener receiving full `EventData`.
+pub def onEvent(eventName: String, handler: EventData -> Void): Attr =
+    AttrEvent(eventName, handler)
+
+/// Attach a `click` listener.
+pub def onClick(handler: () -> Void): Attr =
+    AttrEvent("click", _ -> handler())
+
+/// Attach a `click` listener receiving `EventData`.
+pub def onClickEv(handler: EventData -> Void): Attr =
+    AttrEvent("click", handler)
+
+/// Attach a `mouseenter` listener.
+pub def onMouseEnter(handler: () -> Void): Attr =
+    AttrEvent("mouseenter", _ -> handler())
+
+/// Attach a `mouseleave` listener.
+pub def onMouseLeave(handler: () -> Void): Attr =
+    AttrEvent("mouseleave", _ -> handler())
+
+/// Attach a `keydown` listener receiving `event.key`.
+pub def onKeyDown(handler: String -> Void): Attr =
+    AttrEvent("keydown", ev -> handler(ev.key))
+
+/// Attach an `input` listener receiving `event.target.value`.
+pub def onInput(handler: String -> Void): Attr =
+    AttrEvent("input", ev -> handler(ev.value))
+
+/// Attach a `change` listener receiving `event.target.value`.
+pub def onChange(handler: String -> Void): Attr =
+    AttrEvent("change", ev -> handler(ev.value))
+
+// ============================================================================
+// Document Metadata & Script Helpers
+// ============================================================================
+
+/// `<meta charset="...">` element.
+pub def metaCharset(charset: String): Node = meta([attr("charset", charset)])
+
+/// `<meta name="viewport" content="...">` element.
+pub def metaViewport(content: String): Node = meta([nameAttr("viewport"), attr("content", content)])
+
+/// `<meta name="..." content="...">` element.
+pub def metaName(name: String, content: String): Node = meta([nameAttr(name), attr("content", content)])
+
+/// `<meta property="..." content="...">` element (Open Graph, etc.).
+pub def metaProperty(prop: String, content: String): Node = meta([attr("property", prop), attr("content", content)])
+
+/// `<link rel="icon" href="..." type="...">` element.
+pub def linkIcon(iconHref: String, mimeType: String): Node =
+    link([rel("icon"), href(iconHref), typeAttr(mimeType)])
+
+/// `<link rel="stylesheet" href="...">` element.
+pub def linkStylesheet(cssHref: String): Node =
+    link([rel("stylesheet"), href(cssHref)])
+
+/// `<link rel="preconnect" href="...">` element with optional `crossorigin`.
+pub def linkPreconnect(originHref: String, crossorigin: Bool): Node =
+    link([rel("preconnect"), href(originHref), boolAttr("crossorigin", crossorigin)])
+
+/// `<link rel="modulepreload" href="...">` element.
+pub def linkModulePreload(modHref: String): Node =
+    link([rel("modulepreload"), href(modHref)])
+
+/// `<style>` element with raw CSS content.
+pub def inlineStyle(css: String): Node = style([], [rawHtml(css)])
+
+/// `<script>` element with raw inline JavaScript content.
+pub def inlineScript(jsCode: String): Node = script([], [rawHtml(jsCode)])
+
+/// `<script type="module" src="...">` element.
+pub def moduleScript(modSrc: String): Node =
+    script([typeAttr("module"), src(modSrc)], [])
+
+/// `<script type="module">` bootstrap that loads the DOM host before the Sidra `--target js` app module.
+pub def bootModuleScript(hostSrc: String, appSrc: String): Node =
+    script(
+        [typeAttr("module")],
+        [rawHtml(
+            "import \"" + escapeJsDoubleQuoted(hostSrc)
+            + "\";\nimport \"" + escapeJsDoubleQuoted(appSrc) + "\";"
+        )]
+    )
+
+// ============================================================================
+// Standard HTML5 & SVG Element Combinators
+// ============================================================================
+
+/// `<html>` element.
+pub def html(attrs: List Attr, children: List Node): Node = elem("html", attrs, children)
+/// `<head>` element.
+pub def head(attrs: List Attr, children: List Node): Node = elem("head", attrs, children)
+/// `<body>` element.
+pub def body(attrs: List Attr, children: List Node): Node = elem("body", attrs, children)
+/// `<title>` element.
+pub def title(attrs: List Attr, children: List Node): Node = elem("title", attrs, children)
+/// `<header>` element.
+pub def header(attrs: List Attr, children: List Node): Node = elem("header", attrs, children)
+/// `<nav>` element.
+pub def nav(attrs: List Attr, children: List Node): Node = elem("nav", attrs, children)
+/// `<main>` element.
+pub def mainEl(attrs: List Attr, children: List Node): Node = elem("main", attrs, children)
+/// `<main>` element (standard HTML5 tag name; use `mainEl` when an entry module defines `def main`).
+pub def main(attrs: List Attr, children: List Node): Node = elem("main", attrs, children)
+/// `<section>` element.
+pub def section(attrs: List Attr, children: List Node): Node = elem("section", attrs, children)
+/// `<article>` element.
+pub def article(attrs: List Attr, children: List Node): Node = elem("article", attrs, children)
+/// `<aside>` element.
+pub def aside(attrs: List Attr, children: List Node): Node = elem("aside", attrs, children)
+/// `<footer>` element.
+pub def footer(attrs: List Attr, children: List Node): Node = elem("footer", attrs, children)
+
+/// `<div>` element.
+pub def div(attrs: List Attr, children: List Node): Node = elem("div", attrs, children)
+/// `<span>` element.
+pub def span(attrs: List Attr, children: List Node): Node = elem("span", attrs, children)
+/// `<h1>` element.
+pub def h1(attrs: List Attr, children: List Node): Node = elem("h1", attrs, children)
+/// `<h2>` element.
+pub def h2(attrs: List Attr, children: List Node): Node = elem("h2", attrs, children)
+/// `<h3>` element.
+pub def h3(attrs: List Attr, children: List Node): Node = elem("h3", attrs, children)
+/// `<h4>` element.
+pub def h4(attrs: List Attr, children: List Node): Node = elem("h4", attrs, children)
+/// `<h5>` element.
+pub def h5(attrs: List Attr, children: List Node): Node = elem("h5", attrs, children)
+/// `<h6>` element.
+pub def h6(attrs: List Attr, children: List Node): Node = elem("h6", attrs, children)
+/// `<p>` element.
+pub def p(attrs: List Attr, children: List Node): Node = elem("p", attrs, children)
+/// `<a>` element.
+pub def a(attrs: List Attr, children: List Node): Node = elem("a", attrs, children)
+/// `<strong>` element.
+pub def strong(attrs: List Attr, children: List Node): Node = elem("strong", attrs, children)
+/// `<em>` element.
+pub def em(attrs: List Attr, children: List Node): Node = elem("em", attrs, children)
+/// `<small>` element.
+pub def small(attrs: List Attr, children: List Node): Node = elem("small", attrs, children)
+/// `<code>` element.
+pub def code(attrs: List Attr, children: List Node): Node = elem("code", attrs, children)
+/// `<pre>` element.
+pub def pre(attrs: List Attr, children: List Node): Node = elem("pre", attrs, children)
+/// `<blockquote>` element.
+pub def blockquote(attrs: List Attr, children: List Node): Node = elem("blockquote", attrs, children)
+/// `<figure>` element.
+pub def figure(attrs: List Attr, children: List Node): Node = elem("figure", attrs, children)
+/// `<figcaption>` element.
+pub def figcaption(attrs: List Attr, children: List Node): Node = elem("figcaption", attrs, children)
+
+/// `<ul>` element.
+pub def ul(attrs: List Attr, children: List Node): Node = elem("ul", attrs, children)
+/// `<ol>` element.
+pub def ol(attrs: List Attr, children: List Node): Node = elem("ol", attrs, children)
+/// `<li>` element.
+pub def li(attrs: List Attr, children: List Node): Node = elem("li", attrs, children)
+/// `<dl>` element.
+pub def dl(attrs: List Attr, children: List Node): Node = elem("dl", attrs, children)
+/// `<dt>` element.
+pub def dt(attrs: List Attr, children: List Node): Node = elem("dt", attrs, children)
+/// `<dd>` element.
+pub def dd(attrs: List Attr, children: List Node): Node = elem("dd", attrs, children)
+
+/// `<table>` element.
+pub def table(attrs: List Attr, children: List Node): Node = elem("table", attrs, children)
+/// `<thead>` element.
+pub def thead(attrs: List Attr, children: List Node): Node = elem("thead", attrs, children)
+/// `<tbody>` element.
+pub def tbody(attrs: List Attr, children: List Node): Node = elem("tbody", attrs, children)
+/// `<tfoot>` element.
+pub def tfoot(attrs: List Attr, children: List Node): Node = elem("tfoot", attrs, children)
+/// `<tr>` element.
+pub def tr(attrs: List Attr, children: List Node): Node = elem("tr", attrs, children)
+/// `<th>` element.
+pub def th(attrs: List Attr, children: List Node): Node = elem("th", attrs, children)
+/// `<td>` element.
+pub def td(attrs: List Attr, children: List Node): Node = elem("td", attrs, children)
+
+/// `<form>` element.
+pub def form(attrs: List Attr, children: List Node): Node = elem("form", attrs, children)
+/// `<label>` element.
+pub def label(attrs: List Attr, children: List Node): Node = elem("label", attrs, children)
+/// `<button>` element.
+pub def button(attrs: List Attr, children: List Node): Node = elem("button", attrs, children)
+/// `<textarea>` element.
+pub def textarea(attrs: List Attr, children: List Node): Node = elem("textarea", attrs, children)
+/// `<select>` element.
+pub def select(attrs: List Attr, children: List Node): Node = elem("select", attrs, children)
+/// `<option>` element.
+pub def optionEl(attrs: List Attr, children: List Node): Node = elem("option", attrs, children)
+
+/// `<style>` element.
+pub def style(attrs: List Attr, children: List Node): Node = elem("style", attrs, children)
+/// `<script>` element.
+pub def script(attrs: List Attr, children: List Node): Node = elem("script", attrs, children)
+/// `<noscript>` element.
+pub def noscript(attrs: List Attr, children: List Node): Node = elem("noscript", attrs, children)
+
+/// `<meta>` void element.
+pub def meta(attrs: List Attr): Node = voidElem("meta", attrs)
+/// `<link>` void element.
+pub def link(attrs: List Attr): Node = voidElem("link", attrs)
+/// `<br>` void element.
+pub def br(): Node = voidElem("br", [])
+/// `<hr>` void element.
+pub def hr(attrs: List Attr): Node = voidElem("hr", attrs)
+/// `<img>` void element.
+pub def img(attrs: List Attr): Node = voidElem("img", attrs)
+/// `<input>` void element.
+pub def input(attrs: List Attr): Node = voidElem("input", attrs)
+
+/// `<svg>` element.
+pub def svg(attrs: List Attr, children: List Node): Node = elem("svg", attrs, children)
+/// `<g>` SVG group element.
+pub def g(attrs: List Attr, children: List Node): Node = elem("g", attrs, children)
+/// `<rect>` SVG rectangle element.
+pub def rect(attrs: List Attr, children: List Node): Node = elem("rect", attrs, children)
+/// `<path>` SVG path element.
+pub def path(attrs: List Attr, children: List Node): Node = elem("path", attrs, children)
+/// `<line>` SVG line element.
+pub def line(attrs: List Attr, children: List Node): Node = elem("line", attrs, children)
+/// `<circle>` SVG circle element.
+pub def circle(attrs: List Attr, children: List Node): Node = elem("circle", attrs, children)
