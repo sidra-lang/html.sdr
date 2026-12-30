@@ -11,11 +11,11 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecSet}
 use html.core.{Node, Elem, VoidElem, Text, RawHtml, Fragment, Empty, Attr, AttrKv, AttrBool, AttrEvent, AttrKey, AttrNone, EventData}
 use html.dom.{
-    DomNode, ListenerId,
-    byId, createElement, createSvgElement, createTextNode, releaseNode,
-    setText, setRawHtml, setAttr, removeAttr, setBoolAttr,
-    appendChild, replaceChild, removeChild, clearChildren,
-    on, off
+  DomNode, ListenerId,
+  byId, createElement, createSvgElement, createTextNode, releaseNode,
+  setText, setRawHtml, setAttr, removeAttr, setBoolAttr,
+  appendChild, replaceChild, removeChild, clearChildren,
+  on, off
 }
 
 // ============================================================================
@@ -23,86 +23,86 @@ use html.dom.{
 // ============================================================================
 
 data FlatNode {
-    FlatElem { tag: String, isVoid: Bool, attrs: List Attr, children: Vec FlatNode },
-    FlatText(String),
-    FlatRaw(String),
+  FlatElem { tag: String, isVoid: Bool, attrs: List Attr, children: Vec FlatNode },
+  FlatText(String),
+  FlatRaw(String),
 }
 
 data MountedElemData {
-    meNode: DomNode,
-    meTag: String,
-    meIsVoid: Bool,
-    meInSvg: Bool,
-    meAttrs: Map String String,
-    meBoolAttrs: Map String Bool,
-    meListeners: Map String (ListenerId, Cell (EventData -> Void)),
-    meChildren: Cell (Vec MountedNode),
+  meNode: DomNode,
+  meTag: String,
+  meIsVoid: Bool,
+  meInSvg: Bool,
+  meAttrs: Map String String,
+  meBoolAttrs: Map String Bool,
+  meListeners: Map String (ListenerId, Cell (EventData -> Void)),
+  meChildren: Cell (Vec MountedNode),
 }
 
 data MountedNode {
-    MountedElem(MountedElemData),
-    MountedText { mtNode: DomNode, mtText: Cell String },
-    MountedRaw { mrNode: DomNode, mrHtml: Cell String },
+  MountedElem(MountedElemData),
+  MountedText { mtNode: DomNode, mtText: Cell String },
+  MountedRaw { mrNode: DomNode, mrHtml: Cell String },
 }
 
 /// Handle to a mounted, incrementally patchable `html.Node` view inside a DOM container.
 pub opaque data MountedView {
-    mvContainer: DomNode,
-    mvChildren: Cell (Vec MountedNode),
-    mvInSvg: Bool,
+  mvContainer: DomNode,
+  mvChildren: Cell (Vec MountedNode),
+  mvInSvg: Bool,
 }
 
 /// Handle to a mounted MVU / Island application with state and message dispatch.
 pub opaque data AppHandle state msg {
-    ahState: Cell state,
-    ahView: MountedView,
-    ahDispatch: msg -> Void,
+  ahState: Cell state,
+  ahView: MountedView,
+  ahDispatch: msg -> Void,
 }
 
 def flattenNodeInto(out: Vec FlatNode, node: Node): Void = match node {
-    Empty -> (),
-    Text(s) -> vecPush(out, FlatText(s)),
-    RawHtml(s) -> vecPush(out, FlatRaw(s)),
-    Fragment(cs) -> {
-        for c in cs {
-            flattenNodeInto(out, c)
-        }
-    },
-    VoidElem { tag, attrs } ->
-        vecPush(out, FlatElem { tag: tag, isVoid: true, attrs: attrs, children: vecNew() }),
-    Elem { tag, attrs, children } -> {
-        let flatChildren: Vec FlatNode = vecNew();
-        for c in children {
-            flattenNodeInto(flatChildren, c)
-        };
-        vecPush(out, FlatElem { tag: tag, isVoid: false, attrs: attrs, children: flatChildren })
-    },
+  Empty -> (),
+  Text(s) -> vecPush(out, FlatText(s)),
+  RawHtml(s) -> vecPush(out, FlatRaw(s)),
+  Fragment(cs) -> {
+    for c in cs {
+      flattenNodeInto(out, c)
+    }
+  },
+  VoidElem { tag, attrs } ->
+    vecPush(out, FlatElem { tag: tag, isVoid: true, attrs: attrs, children: vecNew() }),
+  Elem { tag, attrs, children } -> {
+    let flatChildren: Vec FlatNode = vecNew();
+    for c in children {
+      flattenNodeInto(flatChildren, c)
+    };
+    vecPush(out, FlatElem { tag: tag, isVoid: false, attrs: attrs, children: flatChildren })
+  },
 }
 
 def flattenRoot(node: Node): Vec FlatNode = {
-    let out: Vec FlatNode = vecNew();
-    flattenNodeInto(out, node);
-    out
+  let out: Vec FlatNode = vecNew();
+  flattenNodeInto(out, node);
+  out
 }
 
 def mountedDomNode(m: MountedNode): DomNode = match m {
-    MountedElem(me) -> me.meNode,
-    MountedText { mtNode, mtText: _ } -> mtNode,
-    MountedRaw { mrNode, mrHtml: _ } -> mrNode,
+  MountedElem(me) -> me.meNode,
+  MountedText { mtNode, mtText: _ } -> mtNode,
+  MountedRaw { mrNode, mrHtml: _ } -> mrNode,
 }
 
 def cleanupMounted(m: MountedNode): Void = match m {
-    MountedText { mtNode, mtText: _ } -> releaseNode(mtNode),
-    MountedRaw { mrNode, mrHtml: _ } -> releaseNode(mrNode),
-    MountedElem(me) -> {
-        for (_, (lid, _)) in mapEntries(me.meListeners) {
-            off(lid)
-        };
-        for ch in @me.meChildren {
-            cleanupMounted(ch)
-        };
-        releaseNode(me.meNode)
-    },
+  MountedText { mtNode, mtText: _ } -> releaseNode(mtNode),
+  MountedRaw { mrNode, mrHtml: _ } -> releaseNode(mrNode),
+  MountedElem(me) -> {
+    for (_, (lid, _)) in mapEntries(me.meListeners) {
+      off(lid)
+    };
+    for ch in @me.meChildren {
+      cleanupMounted(ch)
+    };
+    releaseNode(me.meNode)
+  },
 }
 
 // ============================================================================
@@ -110,125 +110,125 @@ def cleanupMounted(m: MountedNode): Void = match m {
 // ============================================================================
 
 def applyInitialAttrs(me: MountedElemData, attrs: List Attr): Void = {
-    for a in attrs {
-        match a {
-            AttrKv(k, v) ->
-                if (strLen(k) > 0) {
-                    setAttr(me.meNode, k, v);
-                    mapInsert(me.meAttrs, k, v)
-                },
-            AttrBool(k, enabled) ->
-                if (strLen(k) > 0) {
-                    if (enabled) {
-                        setBoolAttr(me.meNode, k, true);
-                        mapInsert(me.meBoolAttrs, k, true)
-                    }
-                },
-            AttrEvent(evName, handler) ->
-                if (strLen(evName) > 0) {
-                    match mapGet(me.meListeners, evName) {
-                        Some((_, hCell)) -> hCell <- handler,
-                        None -> {
-                            let hCell = cell handler;
-                            let lid = on(me.meNode, evName, (ev: EventData) -> (@hCell)(ev));
-                            mapInsert(me.meListeners, evName, (lid, hCell))
-                        },
-                    }
-                },
-            AttrKey(_) -> (),
-            AttrNone -> (),
-        }
+  for a in attrs {
+    match a {
+      AttrKv(k, v) ->
+        if (strLen(k) > 0) {
+          setAttr(me.meNode, k, v);
+          mapInsert(me.meAttrs, k, v)
+        },
+      AttrBool(k, enabled) ->
+        if (strLen(k) > 0) {
+          if (enabled) {
+            setBoolAttr(me.meNode, k, true);
+            mapInsert(me.meBoolAttrs, k, true)
+          }
+        },
+      AttrEvent(evName, handler) ->
+        if (strLen(evName) > 0) {
+          match mapGet(me.meListeners, evName) {
+            Some((_, hCell)) -> hCell <- handler,
+            None -> {
+              let hCell = cell handler;
+              let lid = on(me.meNode, evName, (ev: EventData) -> (@hCell)(ev));
+              mapInsert(me.meListeners, evName, (lid, hCell))
+            },
+          }
+        },
+      AttrKey(_) -> (),
+      AttrNone -> (),
     }
+  }
 }
 
 def patchAttrs(me: MountedElemData, attrs: List Attr): Void = {
-    let nextKv: Map String String = mapNew();
-    let nextBool: Map String Bool = mapNew();
-    let nextEv: Map String (EventData -> Void) = mapNew();
+  let nextKv: Map String String = mapNew();
+  let nextBool: Map String Bool = mapNew();
+  let nextEv: Map String (EventData -> Void) = mapNew();
 
-    for a in attrs {
-        match a {
-            AttrKv(k, v) -> if (strLen(k) > 0) { mapInsert(nextKv, k, v) },
-            AttrBool(k, enabled) -> if (strLen(k) > 0) { mapInsert(nextBool, k, enabled) },
-            AttrEvent(evName, handler) -> if (strLen(evName) > 0) { mapInsert(nextEv, evName, handler) },
-            AttrKey(_) -> (),
-            AttrNone -> (),
-        }
-    };
-
-    // 1. Remove stale key-value attributes
-    for (k, _) in mapEntries(me.meAttrs) {
-        match mapGet(nextKv, k) {
-            Some(_) -> (),
-            None -> {
-                removeAttr(me.meNode, k);
-                let _ = mapRemove(me.meAttrs, k);
-                ()
-            },
-        }
-    };
-
-    // 2. Add or update changed key-value attributes
-    for (k, v) in mapEntries(nextKv) {
-        let same = match mapGet(me.meAttrs, k) {
-            Some(prevV) -> prevV == v,
-            None -> false,
-        };
-        if (!same) {
-            setAttr(me.meNode, k, v);
-            mapInsert(me.meAttrs, k, v)
-        }
-    };
-
-    // 3. Remove stale boolean attributes
-    for (k, _) in mapEntries(me.meBoolAttrs) {
-        match mapGet(nextBool, k) {
-            Some(true) -> (),
-            _ -> {
-                setBoolAttr(me.meNode, k, false);
-                let _ = mapRemove(me.meBoolAttrs, k);
-                ()
-            },
-        }
-    };
-
-    // 4. Add or update enabled boolean attributes
-    for (k, enabled) in mapEntries(nextBool) {
-        if (enabled) {
-            let wasOn = match mapGet(me.meBoolAttrs, k) {
-                Some(true) -> true,
-                _ -> false,
-            };
-            if (!wasOn) {
-                setBoolAttr(me.meNode, k, true);
-                mapInsert(me.meBoolAttrs, k, true)
-            }
-        }
-    };
-
-    // 5. Detach removed event listeners
-    for (evName, (lid, _)) in mapEntries(me.meListeners) {
-        match mapGet(nextEv, evName) {
-            Some(_) -> (),
-            None -> {
-                off(lid);
-                let _ = mapRemove(me.meListeners, evName);
-                ()
-            },
-        }
-    };
-
-    // 6. Attach new listeners or swap handler cells in-place in O(1)
-    for (evName, handler) in mapEntries(nextEv) {
-        match mapGet(me.meListeners, evName) {
-            Some((_, hCell)) -> hCell <- handler,
-            None -> {
-                let hCell = cell handler;
-                let lid = on(me.meNode, evName, (ev: EventData) -> (@hCell)(ev));
-                mapInsert(me.meListeners, evName, (lid, hCell))
-            },
-        }
+  for a in attrs {
+    match a {
+      AttrKv(k, v) -> if (strLen(k) > 0) { mapInsert(nextKv, k, v) },
+      AttrBool(k, enabled) -> if (strLen(k) > 0) { mapInsert(nextBool, k, enabled) },
+      AttrEvent(evName, handler) -> if (strLen(evName) > 0) { mapInsert(nextEv, evName, handler) },
+      AttrKey(_) -> (),
+      AttrNone -> (),
     }
+  };
+
+  // 1. Remove stale key-value attributes
+  for (k, _) in mapEntries(me.meAttrs) {
+    match mapGet(nextKv, k) {
+      Some(_) -> (),
+      None -> {
+        removeAttr(me.meNode, k);
+        let _ = mapRemove(me.meAttrs, k);
+        ()
+      },
+    }
+  };
+
+  // 2. Add or update changed key-value attributes
+  for (k, v) in mapEntries(nextKv) {
+    let same = match mapGet(me.meAttrs, k) {
+      Some(prevV) -> prevV == v,
+      None -> false,
+    };
+    if (!same) {
+      setAttr(me.meNode, k, v);
+      mapInsert(me.meAttrs, k, v)
+    }
+  };
+
+  // 3. Remove stale boolean attributes
+  for (k, _) in mapEntries(me.meBoolAttrs) {
+    match mapGet(nextBool, k) {
+      Some(true) -> (),
+      _ -> {
+        setBoolAttr(me.meNode, k, false);
+        let _ = mapRemove(me.meBoolAttrs, k);
+        ()
+      },
+    }
+  };
+
+  // 4. Add or update enabled boolean attributes
+  for (k, enabled) in mapEntries(nextBool) {
+    if (enabled) {
+      let wasOn = match mapGet(me.meBoolAttrs, k) {
+        Some(true) -> true,
+        _ -> false,
+      };
+      if (!wasOn) {
+        setBoolAttr(me.meNode, k, true);
+        mapInsert(me.meBoolAttrs, k, true)
+      }
+    }
+  };
+
+  // 5. Detach removed event listeners
+  for (evName, (lid, _)) in mapEntries(me.meListeners) {
+    match mapGet(nextEv, evName) {
+      Some(_) -> (),
+      None -> {
+        off(lid);
+        let _ = mapRemove(me.meListeners, evName);
+        ()
+      },
+    }
+  };
+
+  // 6. Attach new listeners or swap handler cells in-place in O(1)
+  for (evName, handler) in mapEntries(nextEv) {
+    match mapGet(me.meListeners, evName) {
+      Some((_, hCell)) -> hCell <- handler,
+      None -> {
+        let hCell = cell handler;
+        let lid = on(me.meNode, evName, (ev: EventData) -> (@hCell)(ev));
+        mapInsert(me.meListeners, evName, (lid, hCell))
+      },
+    }
+  }
 }
 
 // ============================================================================
@@ -236,125 +236,125 @@ def patchAttrs(me: MountedElemData, attrs: List Attr): Void = {
 // ============================================================================
 
 def mountFlatNode(fnNode: FlatNode, inSvg: Bool): MountedNode = match fnNode {
-    FlatText(s) -> {
-        let domText = createTextNode(s);
-        MountedText { mtNode: domText, mtText: cell s }
-    },
-    FlatRaw(raw) -> {
-        let wrapper = createElement("span");
-        setAttr(wrapper, "style", "display:contents");
-        setRawHtml(wrapper, raw);
-        MountedRaw { mrNode: wrapper, mrHtml: cell raw }
-    },
-    FlatElem { tag, isVoid, attrs, children } -> {
-        let childInSvg = inSvg || tag == "svg";
-        let domEl = if (childInSvg) createSvgElement(tag) else createElement(tag);
-        let mountedChildren: Vec MountedNode = vecNew();
-        let me = MountedElemData {
-            meNode: domEl,
-            meTag: tag,
-            meIsVoid: isVoid,
-            meInSvg: childInSvg,
-            meAttrs: mapNew(),
-            meBoolAttrs: mapNew(),
-            meListeners: mapNew(),
-            meChildren: cell mountedChildren,
-        };
-        applyInitialAttrs(me, attrs);
-        if (!isVoid) {
-            for c in children {
-                let mc = mountFlatNode(c, childInSvg);
-                appendChild(domEl, mountedDomNode(mc));
-                vecPush(mountedChildren, mc)
-            }
-        };
-        MountedElem(me)
-    },
+  FlatText(s) -> {
+    let domText = createTextNode(s);
+    MountedText { mtNode: domText, mtText: cell s }
+  },
+  FlatRaw(raw) -> {
+    let wrapper = createElement("span");
+    setAttr(wrapper, "style", "display:contents");
+    setRawHtml(wrapper, raw);
+    MountedRaw { mrNode: wrapper, mrHtml: cell raw }
+  },
+  FlatElem { tag, isVoid, attrs, children } -> {
+    let childInSvg = inSvg || tag == "svg";
+    let domEl = if (childInSvg) createSvgElement(tag) else createElement(tag);
+    let mountedChildren: Vec MountedNode = vecNew();
+    let me = MountedElemData {
+      meNode: domEl,
+      meTag: tag,
+      meIsVoid: isVoid,
+      meInSvg: childInSvg,
+      meAttrs: mapNew(),
+      meBoolAttrs: mapNew(),
+      meListeners: mapNew(),
+      meChildren: cell mountedChildren,
+    };
+    applyInitialAttrs(me, attrs);
+    if (!isVoid) {
+      for c in children {
+        let mc = mountFlatNode(c, childInSvg);
+        appendChild(domEl, mountedDomNode(mc));
+        vecPush(mountedChildren, mc)
+      }
+    };
+    MountedElem(me)
+  },
 }
 
 def patchChildList(parent: DomNode, prevCell: Cell (Vec MountedNode), nextNodes: Vec FlatNode, inSvg: Bool): Void = {
-    let prev = @prevCell;
-    let oldLen = vecLen(prev);
-    let newLen = vecLen(nextNodes);
-    let common = if (oldLen < newLen) oldLen else newLen;
-    let updated: Vec MountedNode = vecNew();
+  let prev = @prevCell;
+  let oldLen = vecLen(prev);
+  let newLen = vecLen(nextNodes);
+  let common = if (oldLen < newLen) oldLen else newLen;
+  let updated: Vec MountedNode = vecNew();
 
-    // 1. Patch overlapping positions in place
-    let i = cell 0;
-    while (@i < common) {
-        let idx = @i;
-        match (vecGet(prev, idx), vecGet(nextNodes, idx)) {
-            (Some(oldM), Some(nextF)) -> {
-                let patched = patchFlatNode(parent, oldM, nextF, inSvg);
-                vecPush(updated, patched)
-            },
-            _ -> (),
-        };
-        i <- idx + 1
+  // 1. Patch overlapping positions in place
+  let i = cell 0;
+  while (@i < common) {
+    let idx = @i;
+    match (vecGet(prev, idx), vecGet(nextNodes, idx)) {
+      (Some(oldM), Some(nextF)) -> {
+        let patched = patchFlatNode(parent, oldM, nextF, inSvg);
+        vecPush(updated, patched)
+      },
+      _ -> (),
     };
+    i <- idx + 1
+  };
 
-    // 2. Append any newly added trailing children
-    let j = cell common;
-    while (@j < newLen) {
-        let idx = @j;
-        match vecGet(nextNodes, idx) {
-            Some(nextF) -> {
-                let mounted = mountFlatNode(nextF, inSvg);
-                appendChild(parent, mountedDomNode(mounted));
-                vecPush(updated, mounted)
-            },
-            None -> (),
-        };
-        j <- idx + 1
+  // 2. Append any newly added trailing children
+  let j = cell common;
+  while (@j < newLen) {
+    let idx = @j;
+    match vecGet(nextNodes, idx) {
+      Some(nextF) -> {
+        let mounted = mountFlatNode(nextF, inSvg);
+        appendChild(parent, mountedDomNode(mounted));
+        vecPush(updated, mounted)
+      },
+      None -> (),
     };
+    j <- idx + 1
+  };
 
-    // 3. Remove and clean up any excess old trailing children
-    let k = cell common;
-    while (@k < oldLen) {
-        let idx = @k;
-        match vecGet(prev, idx) {
-            Some(oldM) -> {
-                removeChild(parent, mountedDomNode(oldM));
-                cleanupMounted(oldM)
-            },
-            None -> (),
-        };
-        k <- idx + 1
+  // 3. Remove and clean up any excess old trailing children
+  let k = cell common;
+  while (@k < oldLen) {
+    let idx = @k;
+    match vecGet(prev, idx) {
+      Some(oldM) -> {
+        removeChild(parent, mountedDomNode(oldM));
+        cleanupMounted(oldM)
+      },
+      None -> (),
     };
+    k <- idx + 1
+  };
 
-    prevCell <- updated
+  prevCell <- updated
 }
 
 def patchFlatNode(parent: DomNode, prev: MountedNode, next: FlatNode, inSvg: Bool): MountedNode =
-    match (prev, next) {
-        (MountedText { mtNode, mtText }, FlatText(nextStr)) -> {
-            if (@mtText != nextStr) {
-                setText(mtNode, nextStr);
-                mtText <- nextStr
-            };
-            prev
-        },
-        (MountedRaw { mrNode, mrHtml }, FlatRaw(nextHtml)) -> {
-            if (@mrHtml != nextHtml) {
-                setRawHtml(mrNode, nextHtml);
-                mrHtml <- nextHtml
-            };
-            prev
-        },
-        (MountedElem(me), FlatElem { tag, isVoid, attrs, children }) if (me.meTag == tag && me.meIsVoid == isVoid) -> {
-            patchAttrs(me, attrs);
-            if (!isVoid) {
-                patchChildList(me.meNode, me.meChildren, children, me.meInSvg)
-            };
-            prev
-        },
-        _ -> {
-            let fresh = mountFlatNode(next, inSvg);
-            replaceChild(parent, mountedDomNode(fresh), mountedDomNode(prev));
-            cleanupMounted(prev);
-            fresh
-        },
-    }
+  match (prev, next) {
+    (MountedText { mtNode, mtText }, FlatText(nextStr)) -> {
+      if (@mtText != nextStr) {
+        setText(mtNode, nextStr);
+        mtText <- nextStr
+      };
+      prev
+    },
+    (MountedRaw { mrNode, mrHtml }, FlatRaw(nextHtml)) -> {
+      if (@mrHtml != nextHtml) {
+        setRawHtml(mrNode, nextHtml);
+        mrHtml <- nextHtml
+      };
+      prev
+    },
+    (MountedElem(me), FlatElem { tag, isVoid, attrs, children }) if (me.meTag == tag && me.meIsVoid == isVoid) -> {
+      patchAttrs(me, attrs);
+      if (!isVoid) {
+        patchChildList(me.meNode, me.meChildren, children, me.meInSvg)
+      };
+      prev
+    },
+    _ -> {
+      let fresh = mountFlatNode(next, inSvg);
+      replaceChild(parent, mountedDomNode(fresh), mountedDomNode(prev));
+      cleanupMounted(prev);
+      fresh
+    },
+  }
 
 // ============================================================================
 // Public View & Islands / MVU API
@@ -362,39 +362,39 @@ def patchFlatNode(parent: DomNode, prev: MountedNode, next: FlatNode, inSvg: Boo
 
 /// Clear `container` and mount `initial` as a live, incrementally patchable DOM view.
 pub def mountView(container: DomNode, initial: Node): MountedView = {
-    clearChildren(container);
-    let flat = flattenRoot(initial);
-    let mounted: Vec MountedNode = vecNew();
-    for f in flat {
-        let m = mountFlatNode(f, false);
-        appendChild(container, mountedDomNode(m));
-        vecPush(mounted, m)
-    };
-    MountedView {
-        mvContainer: container,
-        mvChildren: cell mounted,
-        mvInSvg: false,
-    }
+  clearChildren(container);
+  let flat = flattenRoot(initial);
+  let mounted: Vec MountedNode = vecNew();
+  for f in flat {
+    let m = mountFlatNode(f, false);
+    appendChild(container, mountedDomNode(m));
+    vecPush(mounted, m)
+  };
+  MountedView {
+    mvContainer: container,
+    mvChildren: cell mounted,
+    mvInSvg: false,
+  }
 }
 
 /// Mount `initial` inside the DOM element with id `elemId`, returning `None` if absent.
 pub def mountViewById(elemId: String, initial: Node): Option MountedView =
-    match byId(elemId) {
-        Some(container) -> Some(mountView(container, initial)),
-        None -> None,
-    }
+  match byId(elemId) {
+    Some(container) -> Some(mountView(container, initial)),
+    None -> None,
+  }
 
 /// Incrementally diff and patch `view` in place to match `next`.
 pub def patchView(view: MountedView, next: Node): Void =
-    patchChildList(view.mvContainer, view.mvChildren, flattenRoot(next), view.mvInSvg)
+  patchChildList(view.mvContainer, view.mvChildren, flattenRoot(next), view.mvInSvg)
 
 /// Unmount `view`, detaching all event listeners and removing its DOM children.
 pub def unmountView(view: MountedView): Void = {
-    for m in @view.mvChildren {
-        removeChild(view.mvContainer, mountedDomNode(m));
-        cleanupMounted(m)
-    };
-    view.mvChildren <- vecNew()
+  for m in @view.mvChildren {
+    removeChild(view.mvContainer, mountedDomNode(m));
+    cleanupMounted(m)
+  };
+  view.mvChildren <- vecNew()
 }
 
 /// Mount a stateful MVU (Model-View-Update) interactive island into `container`.
@@ -402,62 +402,62 @@ pub def unmountView(view: MountedView): Void = {
 /// Re-entrant `dispatch` calls triggered during `update` or `view` are safely
 /// queued and drained in FIFO order.
 pub def mountApp(
-    container: DomNode,
-    init: state,
-    update: (state, msg) -> state,
-    view: (state, msg -> Void) -> Node
+  container: DomNode,
+  init: state,
+  update: (state, msg) -> state,
+  view: (state, msg -> Void) -> Node
 ): AppHandle state msg = {
-    let stateCell = cell init;
-    let mountedCell: Cell (Option MountedView) = cell None;
-    let queue: Cell (Vec msg) = cell vecNew();
-    let flushing = cell false;
-    let dispatchCell: Cell (msg -> Void) = cell (_ -> ());
+  let stateCell = cell init;
+  let mountedCell: Cell (Option MountedView) = cell None;
+  let queue: Cell (Vec msg) = cell vecNew();
+  let flushing = cell false;
+  let dispatchCell: Cell (msg -> Void) = cell (_ -> ());
 
-    let doDispatch = (m: msg) -> {
-        vecPush(@queue, m);
-        if (!@flushing) {
-            flushing <- true;
-            while (vecLen(@queue) > 0) {
-                let batch = @queue;
-                queue <- vecNew();
-                for item in batch {
-                    let nextState = update(@stateCell, item);
-                    stateCell <- nextState
-                };
-                match @mountedCell {
-                    Some(mv) -> patchView(mv, view(@stateCell, @dispatchCell)),
-                    None -> (),
-                }
-            };
-            flushing <- false
+  let doDispatch = (m: msg) -> {
+    vecPush(@queue, m);
+    if (!@flushing) {
+      flushing <- true;
+      while (vecLen(@queue) > 0) {
+        let batch = @queue;
+        queue <- vecNew();
+        for item in batch {
+          let nextState = update(@stateCell, item);
+          stateCell <- nextState
+        };
+        match @mountedCell {
+          Some(mv) -> patchView(mv, view(@stateCell, @dispatchCell)),
+          None -> (),
         }
-    };
-
-    dispatchCell <- doDispatch;
-    let mv = mountView(container, view(init, doDispatch));
-    mountedCell <- Some(mv);
-    AppHandle {
-        ahState: stateCell,
-        ahView: mv,
-        ahDispatch: doDispatch,
+      };
+      flushing <- false
     }
+  };
+
+  dispatchCell <- doDispatch;
+  let mv = mountView(container, view(init, doDispatch));
+  mountedCell <- Some(mv);
+  AppHandle {
+    ahState: stateCell,
+    ahView: mv,
+    ahDispatch: doDispatch,
+  }
 }
 
 /// Mount an MVU interactive island into the DOM element with id `elemId`.
 pub def mountIslandById(
-    elemId: String,
-    init: state,
-    update: (state, msg) -> state,
-    view: (state, msg -> Void) -> Node
+  elemId: String,
+  init: state,
+  update: (state, msg) -> state,
+  view: (state, msg -> Void) -> Node
 ): Option (AppHandle state msg) =
-    match byId(elemId) {
-        Some(container) -> Some(mountApp(container, init, update, view)),
-        None -> None,
-    }
+  match byId(elemId) {
+    Some(container) -> Some(mountApp(container, init, update, view)),
+    None -> None,
+  }
 
 /// Dispatch a message into a mounted `AppHandle`, running `update` and patching the DOM.
 pub def dispatch(app: AppHandle state msg, m: msg): Void =
-    (app.ahDispatch)(m)
+  (app.ahDispatch)(m)
 
 /// Read the current state snapshot of a mounted `AppHandle`.
 pub def getState(app: AppHandle state msg): state = @app.ahState

@@ -11,9 +11,9 @@
 pub use html.core.*
 pub use html.template.{compileTemplate}
 pub use html.eval.{
-    TmplVal, TStr, TInt, TFloat, TBool, TNull, TList, TObj,
-    tStr, tInt, tFloat, tBool, tNull, tList, tObj, tToString, tIsTruthy,
-    parseJsonVal,
-    renderTemplate, renderTemplateNode,
-    renderTemplateWithPartials, renderTemplateNodeWithPartials
+  TmplVal, TStr, TInt, TFloat, TBool, TNull, TList, TObj,
+  tStr, tInt, tFloat, tBool, tNull, tList, tObj, tToString, tIsTruthy,
+  parseJsonVal,
+  renderTemplate, renderTemplateNode,
+  renderTemplateWithPartials, renderTemplateNodeWithPartials
 }

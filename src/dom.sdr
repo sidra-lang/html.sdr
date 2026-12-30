@@ -82,35 +82,35 @@ extern "js:__sidra_dom.copyText" def js_copyText(s: String, onOk: () -> Void, on
 
 /// Look up an element by its `id` attribute (`document.getElementById`).
 pub def byId(elemId: String): Option DomNode = {
-    let raw = js_byId(elemId);
-    if (raw > 0) Some(DomNode(raw)) else None
+  let raw = js_byId(elemId);
+  if (raw > 0) Some(DomNode(raw)) else None
 }
 
 /// Find the first element matching CSS selector `sel` (`document.querySelector`).
 pub def query(sel: String): Option DomNode = {
-    let raw = js_query(sel);
-    if (raw > 0) Some(DomNode(raw)) else None
+  let raw = js_query(sel);
+  if (raw > 0) Some(DomNode(raw)) else None
 }
 
 /// Find the first descendant of `parent` matching CSS selector `sel`.
 pub def queryIn(DomNode(pid): DomNode, sel: String): Option DomNode = {
-    let raw = js_queryIn(pid, sel);
-    if (raw > 0) Some(DomNode(raw)) else None
+  let raw = js_queryIn(pid, sel);
+  if (raw > 0) Some(DomNode(raw)) else None
 }
 
 /// Find all elements matching CSS selector `sel` (`document.querySelectorAll`).
 pub def queryAll(sel: String): List DomNode = {
-    let n = js_queryAllCount(sel);
-    let i = cell (n - 1);
-    let acc: Cell (List DomNode) = cell Nil;
-    while (@i >= 0) {
-        let raw = js_queryAllAt(sel, @i);
-        if (raw > 0) {
-            acc <- Cons(DomNode(raw), @acc)
-        };
-        i <- @i - 1
+  let n = js_queryAllCount(sel);
+  let i = cell (n - 1);
+  let acc: Cell (List DomNode) = cell Nil;
+  while (@i >= 0) {
+    let raw = js_queryAllAt(sel, @i);
+    if (raw > 0) {
+      acc <- Cons(DomNode(raw), @acc)
     };
-    @acc
+    i <- @i - 1
+  };
+  @acc
 }
 
 /// Create a new HTML DOM element (`document.createElement`).
@@ -158,7 +158,7 @@ pub def removeClass(DomNode(nid): DomNode, clsName: String): Void = js_removeCla
 
 /// Toggle CSS class `clsName` on `node` based on `enabled`.
 pub def toggleClass(node: DomNode, clsName: String, enabled: Bool): Void =
-    if (enabled) addClass(node, clsName) else removeClass(node, clsName)
+  if (enabled) addClass(node, clsName) else removeClass(node, clsName)
 
 /// Set an inline CSS style property (camelCase JS style name, e.g. `"transitionDelay"`).
 pub def setStyle(DomNode(nid): DomNode, prop: String, value: String): Void = js_setStyle(nid, prop, value)
@@ -175,11 +175,11 @@ pub def appendChild(DomNode(pid): DomNode, DomNode(cid): DomNode): Void = js_app
 
 /// Insert `child` before `refNode` under `parent`.
 pub def insertBefore(DomNode(pid): DomNode, DomNode(cid): DomNode, DomNode(rid): DomNode): Void =
-    js_insertBefore(pid, cid, rid)
+  js_insertBefore(pid, cid, rid)
 
 /// Replace `prevNode` with `nextNode` under `parent`.
 pub def replaceChild(DomNode(pid): DomNode, DomNode(nid): DomNode, DomNode(oid): DomNode): Void =
-    js_replaceChild(pid, nid, oid)
+  js_replaceChild(pid, nid, oid)
 
 /// Remove `child` from `parent`.
 pub def removeChild(DomNode(pid): DomNode, DomNode(cid): DomNode): Void = js_removeChild(pid, cid)
@@ -193,15 +193,15 @@ pub def clearChildren(DomNode(pid): DomNode): Void = js_clearChildren(pid)
 
 /// Attach a DOM event listener on `node` and return its removable `ListenerId`.
 pub def on(DomNode(nid): DomNode, eventName: String, handler: EventData -> Void): ListenerId = {
-    let raw = js_on(nid, eventName, (evType: String, key: String, value: String, checked: Bool) -> {
-        handler(EventData {
-            eventType: evType,
-            key: key,
-            value: value,
-            checked: checked,
-        })
-    });
-    ListenerId(raw)
+  let raw = js_on(nid, eventName, (evType: String, key: String, value: String, checked: Bool) -> {
+    handler(EventData {
+      eventType: evType,
+      key: key,
+      value: value,
+      checked: checked,
+    })
+  });
+  ListenerId(raw)
 }
 
 /// Detach an event listener previously registered with `on` or `onResize`.
@@ -237,11 +237,11 @@ pub def onResize(cb: () -> Void): ListenerId = ListenerId(js_onResize(cb))
 /// Observe when `node` intersects the viewport at `threshold` (`0.0..1.0`).
 /// When `once` is `true`, automatically disconnects after the first intersection.
 pub def observeIntersection(DomNode(nid): DomNode, threshold: Float, once: Bool, cb: () -> Void): ObserverId =
-    ObserverId(js_observeIntersect(nid, threshold, once, cb))
+  ObserverId(js_observeIntersect(nid, threshold, once, cb))
 
 /// Disconnect and release an `IntersectionObserver`.
 pub def unobserve(ObserverId(oid): ObserverId): Void = js_unobserve(oid)
 
 /// Copy `text` to the system clipboard (using `navigator.clipboard` with `execCommand` fallback).
 pub def copyText(text: String, onSuccess: () -> Void, onError: () -> Void): Void =
-    js_copyText(text, onSuccess, onError)
+  js_copyText(text, onSuccess, onError)

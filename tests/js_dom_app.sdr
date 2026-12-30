@@ -6,103 +6,103 @@ use std.option.{Option, Some, None}
 use std.str.{intToStr}
 use html.core.{Node}
 use html.dom.{
-    byId, setText, setTimeout, requestAnimationFrame,
-    prefersReducedMotion, observeIntersection, copyText
+  byId, setText, setTimeout, requestAnimationFrame,
+  prefersReducedMotion, observeIntersection, copyText
 }
 use html.vdom.{AppHandle, mountIslandById, unmountApp}
 use test_counter_tpl.{CounterIsland}
 
 data AppState {
-    count: Int,
-    items: List String,
-    hovered: String,
-    lastKey: String,
-    query: String,
+  count: Int,
+  items: List String,
+  hovered: String,
+  lastKey: String,
+  query: String,
 }
 
 def makeItems(n: Int): List String = {
-    let i = cell 1;
-    let rev: Cell (List String) = cell Nil;
-    while (@i <= n) {
-        rev <- Cons("条目 #" + intToStr(@i), @rev);
-        i <- @i + 1
-    };
-    listRev(@rev)
+  let i = cell 1;
+  let rev: Cell (List String) = cell Nil;
+  while (@i <= n) {
+    rev <- Cons("条目 #" + intToStr(@i), @rev);
+    i <- @i + 1
+  };
+  listRev(@rev)
 }
 
 def updateState(st: AppState, msg: Int): AppState =
-    if (msg == 1) {
-        let next = st.count + 1;
-        AppState { ..st, count: next, items: makeItems(next) }
-    } else if (msg == 2) {
-        let next = if (st.count > 0) st.count - 1 else 0;
-        AppState { ..st, count: next, items: makeItems(next) }
-    } else if (msg == 100) {
-        AppState { ..st, hovered: "hovered-inc" }
-    } else if (msg == 200) {
-        AppState { ..st, query: "ok" }
-    } else if (msg == 201) {
-        AppState { ..st, query: "other" }
-    } else if (msg == 300) {
-        AppState { ..st, lastKey: "Enter" }
-    } else {
-        st
-    }
+  if (msg == 1) {
+    let next = st.count + 1;
+    AppState { ..st, count: next, items: makeItems(next) }
+  } else if (msg == 2) {
+    let next = if (st.count > 0) st.count - 1 else 0;
+    AppState { ..st, count: next, items: makeItems(next) }
+  } else if (msg == 100) {
+    AppState { ..st, hovered: "hovered-inc" }
+  } else if (msg == 200) {
+    AppState { ..st, query: "ok" }
+  } else if (msg == 201) {
+    AppState { ..st, query: "other" }
+  } else if (msg == 300) {
+    AppState { ..st, lastKey: "Enter" }
+  } else {
+    st
+  }
 
 def renderApp(st: AppState, dispatch: Int -> Void): Node =
-    CounterIsland(st.count, st.items, st.hovered, st.lastKey, st.query, dispatch)
+  CounterIsland(st.count, st.items, st.hovered, st.lastKey, st.query, dispatch)
 
 def appRef: Cell (Option (AppHandle AppState Int)) = cell None
 
 pub def unmount_test_app(): Void = match @appRef {
-    Some(h) -> {
-        unmountApp(h);
-        appRef <- None
-    },
-    None -> (),
+  Some(h) -> {
+    unmountApp(h);
+    appRef <- None
+  },
+  None -> (),
 }
 
 pub def main(): Void = {
-    let init = AppState {
-        count: 0,
-        items: Nil,
-        hovered: "none",
-        lastKey: "none",
-        query: "",
-    };
-    let handleOpt = mountIslandById("island-mount", init, updateState, renderApp);
-    appRef <- handleOpt;
+  let init = AppState {
+    count: 0,
+    items: Nil,
+    hovered: "none",
+    lastKey: "none",
+    query: "",
+  };
+  let handleOpt = mountIslandById("island-mount", init, updateState, renderApp);
+  appRef <- handleOpt;
 
-    // Verify timer + rAF + reducedMotion + IntersectionObserver + clipboard
-    let _ = setTimeout(20, () -> {
-        match byId("timer-out") {
-            Some(el) -> setText(el, "timer-fired"),
-            None -> (),
-        }
-    });
-    let _ = requestAnimationFrame((ts: Float) -> {
-        match byId("raf-out") {
-            Some(el) -> setText(el, if (ts >= 0.0) "raf-fired" else "bad"),
-            None -> (),
-        }
-    });
-    match byId("motion-out") {
-        Some(el) -> setText(el, if (prefersReducedMotion()) "reduced" else "normal"),
-        None -> (),
-    };
-    match byId("obs-target") {
-        Some(el) -> {
-            let _ = observeIntersection(el, 0.1, true, () -> {
-                setText(el, "intersected")
-            });
-            ()
-        },
-        None -> (),
-    };
-    match byId("copy-out") {
-        Some(el) -> {
-            copyText("hello-sidra", () -> setText(el, "copied"), () -> setText(el, "copy-fallback"))
-        },
-        None -> (),
+  // Verify timer + rAF + reducedMotion + IntersectionObserver + clipboard
+  let _ = setTimeout(20, () -> {
+    match byId("timer-out") {
+      Some(el) -> setText(el, "timer-fired"),
+      None -> (),
     }
+  });
+  let _ = requestAnimationFrame((ts: Float) -> {
+    match byId("raf-out") {
+      Some(el) -> setText(el, if (ts >= 0.0) "raf-fired" else "bad"),
+      None -> (),
+    }
+  });
+  match byId("motion-out") {
+    Some(el) -> setText(el, if (prefersReducedMotion()) "reduced" else "normal"),
+    None -> (),
+  };
+  match byId("obs-target") {
+    Some(el) -> {
+      let _ = observeIntersection(el, 0.1, true, () -> {
+        setText(el, "intersected")
+      });
+      ()
+    },
+    None -> (),
+  };
+  match byId("copy-out") {
+    Some(el) -> {
+      copyText("hello-sidra", () -> setText(el, "copied"), () -> setText(el, "copy-fallback"))
+    },
+    None -> (),
+  }
 }

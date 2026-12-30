@@ -8,259 +8,259 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, strContains, strStartsWith}
 use html.{
-    Node, Attr, Document, defaultDocument,
-    renderHtml, renderDocument, escapeHtmlText, escapeHtmlAttr,
-    div, span, h1, p, a, button, code, pre, ul, li, br, img, input, svg, rect,
-    text, rawHtml, fragment, empty, when, whenSome, each, eachIndexed,
-    cls, classes, id, href, src, typeAttr, disabled, checked, dataAttr, ariaAttr,
-    ariaLabel, ariaHidden, ariaSelected, onClick, bootModuleScript,
-    compileTemplate,
-    TmplVal, TStr, TInt, TFloat, TBool, TNull, TList, TObj,
-    tStr, tInt, tFloat, tBool, tNull, tList, tObj,
-    parseJsonVal, renderTemplate, renderTemplateNode, renderTemplateWithPartials
+  Node, Attr, Document, defaultDocument,
+  renderHtml, renderDocument, escapeHtmlText, escapeHtmlAttr,
+  div, span, h1, p, a, button, code, pre, ul, li, br, img, input, svg, rect,
+  text, rawHtml, fragment, empty, when, whenSome, each, eachIndexed,
+  cls, classes, id, href, src, typeAttr, disabled, checked, dataAttr, ariaAttr,
+  ariaLabel, ariaHidden, ariaSelected, onClick, bootModuleScript,
+  compileTemplate,
+  TmplVal, TStr, TInt, TFloat, TBool, TNull, TList, TObj,
+  tStr, tInt, tFloat, tBool, tNull, tList, tObj,
+  parseJsonVal, renderTemplate, renderTemplateNode, renderTemplateWithPartials
 }
 
 def assertEqStr(label: String, got: String, expected: String): Void =
-    if (got != expected) {
-        panic("FAIL [" + label + "]\n  expected: " + expected + "\n  got:      " + got)
-    }
+  if (got != expected) {
+    panic("FAIL [" + label + "]\n  expected: " + expected + "\n  got:      " + got)
+  }
 
 def assertTrue(label: String, cond: Bool): Void =
-    if (!cond) {
-        panic("FAIL [" + label + "]: expected true")
-    }
+  if (!cond) {
+    panic("FAIL [" + label + "]: expected true")
+  }
 
 def testCoreRendering(): Void = {
-    // Escaping & XSS defense
-    assertEqStr("escape text", escapeHtmlText("1 < 2 & 3 > 0"), "1 &lt; 2 &amp; 3 &gt; 0");
-    assertEqStr("escape attr", escapeHtmlAttr("\"a' & <b >"), "&quot;a&#39; &amp; &lt;b &gt;");
+  // Escaping & XSS defense
+  assertEqStr("escape text", escapeHtmlText("1 < 2 & 3 > 0"), "1 &lt; 2 &amp; 3 &gt; 0");
+  assertEqStr("escape attr", escapeHtmlAttr("\"a' & <b >"), "&quot;a&#39; &amp; &lt;b &gt;");
 
-    let xssNode = div([cls("box"), dataAttr("payload", "\" onclick=\"alert(1)")], [
-        text("<script>alert('xss')</script>"),
-        br(),
-        rawHtml("<b>trusted</b>"),
-    ]);
-    assertEqStr(
-        "xss render",
-        renderHtml(xssNode),
-        "<div class=\"box\" data-payload=\"&quot; onclick=&quot;alert(1)\">&lt;script&gt;alert('xss')&lt;/script&gt;<br><b>trusted</b></div>"
-    );
+  let xssNode = div([cls("box"), dataAttr("payload", "\" onclick=\"alert(1)")], [
+    text("<script>alert('xss')</script>"),
+    br(),
+    rawHtml("<b>trusted</b>"),
+  ]);
+  assertEqStr(
+    "xss render",
+    renderHtml(xssNode),
+    "<div class=\"box\" data-payload=\"&quot; onclick=&quot;alert(1)\">&lt;script&gt;alert('xss')&lt;/script&gt;<br><b>trusted</b></div>"
+  );
 
-    // Boolean attrs, conditional classes, events ignored in SSR
-    let btn = button(
-        [
-            typeAttr("button"),
-            classes([("btn", true), ("is-active", false), ("btn--solid", true)]),
-            disabled(true),
-            checked(false),
-            ariaSelected(true),
-            onClick(() -> ()),
-        ],
-        [text("Go")]
-    );
-    assertEqStr(
-        "button attrs & SSR event erasure",
-        renderHtml(btn),
-        "<button type=\"button\" class=\"btn btn--solid\" disabled aria-selected=\"true\">Go</button>"
-    );
+  // Boolean attrs, conditional classes, events ignored in SSR
+  let btn = button(
+    [
+      typeAttr("button"),
+      classes([("btn", true), ("is-active", false), ("btn--solid", true)]),
+      disabled(true),
+      checked(false),
+      ariaSelected(true),
+      onClick(() -> ()),
+    ],
+    [text("Go")]
+  );
+  assertEqStr(
+    "button attrs & SSR event erasure",
+    renderHtml(btn),
+    "<button type=\"button\" class=\"btn btn--solid\" disabled aria-selected=\"true\">Go</button>"
+  );
 
-    // Combinators: when, whenSome, each, eachIndexed, fragment, empty
-    let listNode = ul([id("list")], [
-        when(false, li([], [text("skip")])),
-        whenSome(Some("first"), s -> li([], [text(s)])),
-        whenSome(None, (s: String) -> li([], [text(s)])),
-        eachIndexed(["a", "b"], (i, s) -> li([dataAttr("i", intToStr(i))], [text(s)])),
-    ]);
-    assertEqStr(
-        "control combinators",
-        renderHtml(listNode),
-        "<ul id=\"list\"><li>first</li><li data-i=\"0\">a</li><li data-i=\"1\">b</li></ul>"
-    );
+  // Combinators: when, whenSome, each, eachIndexed, fragment, empty
+  let listNode = ul([id("list")], [
+    when(false, li([], [text("skip")])),
+    whenSome(Some("first"), s -> li([], [text(s)])),
+    whenSome(None, (s: String) -> li([], [text(s)])),
+    eachIndexed(["a", "b"], (i, s) -> li([dataAttr("i", intToStr(i))], [text(s)])),
+  ]);
+  assertEqStr(
+    "control combinators",
+    renderHtml(listNode),
+    "<ul id=\"list\"><li>first</li><li data-i=\"0\">a</li><li data-i=\"1\">b</li></ul>"
+  );
 
-    // Void elements
-    assertEqStr("img void", renderHtml(img([src("/a.png"), ariaHidden(true)])), "<img src=\"/a.png\" aria-hidden=\"true\">");
-    assertEqStr("input void", renderHtml(input([typeAttr("text"), disabled(false)])), "<input type=\"text\">");
+  // Void elements
+  assertEqStr("img void", renderHtml(img([src("/a.png"), ariaHidden(true)])), "<img src=\"/a.png\" aria-hidden=\"true\">");
+  assertEqStr("input void", renderHtml(input([typeAttr("text"), disabled(false)])), "<input type=\"text\">");
 
-    // SVG rendering
-    let icon = svg([cls("mark")], [rect([dataAttr("k", "1")], [])]);
-    assertEqStr("svg", renderHtml(icon), "<svg class=\"mark\"><rect data-k=\"1\"></rect></svg>");
+  // SVG rendering
+  let icon = svg([cls("mark")], [rect([dataAttr("k", "1")], [])]);
+  assertEqStr("svg", renderHtml(icon), "<svg class=\"mark\"><rect data-k=\"1\"></rect></svg>");
 
-    // Full Document rendering with bootModuleScript
-    let doc = Document {
-        ..defaultDocument("句序 <Juxu>", [h1([], [text("句序")])]),
-        lang: "zh-Hans",
-        description: Some("纯本地输入法"),
-        stylesheets: ["./styles.css"],
-        scripts: [bootModuleScript("./dom_host.mjs", "./app.mjs")],
-    };
-    let renderedDoc = renderDocument(doc);
-    assertTrue("doctype prefix", strStartsWith(renderedDoc, "<!DOCTYPE html>\n<html lang=\"zh-Hans\">"));
-    assertTrue("escaped title", strContains(renderedDoc, "<title>句序 &lt;Juxu&gt;</title>"));
-    assertTrue("desc meta", strContains(renderedDoc, "<meta name=\"description\" content=\"纯本地输入法\">"));
-    assertTrue("css link", strContains(renderedDoc, "<link rel=\"stylesheet\" href=\"./styles.css\">"));
-    assertTrue("boot script", strContains(renderedDoc, "import \"./dom_host.mjs\";\nimport \"./app.mjs\";"));
-    let _ = empty();
-    let _ = fragment([]);
-    let _ = span([], []);
-    let _ = p([], []);
-    let _ = a([href("#")], []);
-    let _ = code([], []);
-    let _ = pre([], []);
-    let _ = ariaAttr("live", "polite");
-    let _ = ariaLabel("ok");
-    ()
+  // Full Document rendering with bootModuleScript
+  let doc = Document {
+    ..defaultDocument("句序 <Juxu>", [h1([], [text("句序")])]),
+    lang: "zh-Hans",
+    description: Some("纯本地输入法"),
+    stylesheets: ["./styles.css"],
+    scripts: [bootModuleScript("./dom_host.mjs", "./app.mjs")],
+  };
+  let renderedDoc = renderDocument(doc);
+  assertTrue("doctype prefix", strStartsWith(renderedDoc, "<!DOCTYPE html>\n<html lang=\"zh-Hans\">"));
+  assertTrue("escaped title", strContains(renderedDoc, "<title>句序 &lt;Juxu&gt;</title>"));
+  assertTrue("desc meta", strContains(renderedDoc, "<meta name=\"description\" content=\"纯本地输入法\">"));
+  assertTrue("css link", strContains(renderedDoc, "<link rel=\"stylesheet\" href=\"./styles.css\">"));
+  assertTrue("boot script", strContains(renderedDoc, "import \"./dom_host.mjs\";\nimport \"./app.mjs\";"));
+  let _ = empty();
+  let _ = fragment([]);
+  let _ = span([], []);
+  let _ = p([], []);
+  let _ = a([href("#")], []);
+  let _ = code([], []);
+  let _ = pre([], []);
+  let _ = ariaAttr("live", "polite");
+  let _ = ariaLabel("ok");
+  ()
 }
 
 def testRuntimeEval(): Void = {
-    let tpl = "doctype html\n"
-        + "html(lang=site.lang)\n"
-        + "  head\n"
-        + "    meta(charset=\"UTF-8\")\n"
-        + "    title {site.title}\n"
-        + "  body\n"
-        + "    // comment must not appear\n"
-        + "    #hero.hero.hero--main\n"
-        + "      h1= site.title\n"
-        + "      p.lead 共 {items.length} 项：\\{literal\\}\n"
-        + "      div.raw!= rawBadge\n"
-        + "      @if showList\n"
-        + "        ul\n"
-        + "          @for (idx, it) in items\n"
-        + "            @let clsOn = loop.first\n"
-        + "            li.item(class:is-first=clsOn, data-idx=idx, data-last=if (loop.last) \"yes\" else \"no\") {it.name}: {it.code}\n"
-        + "      @else\n"
-        + "        p.empty 无\n"
-        + "    @include footer(year=2026)\n";
+  let tpl = "doctype html\n"
+    + "html(lang=site.lang)\n"
+    + "  head\n"
+    + "    meta(charset=\"UTF-8\")\n"
+    + "    title {site.title}\n"
+    + "  body\n"
+    + "    // comment must not appear\n"
+    + "    #hero.hero.hero--main\n"
+    + "      h1= site.title\n"
+    + "      p.lead 共 {items.length} 项：\\{literal\\}\n"
+    + "      div.raw!= rawBadge\n"
+    + "      @if showList\n"
+    + "        ul\n"
+    + "          @for (idx, it) in items\n"
+    + "            @let clsOn = loop.first\n"
+    + "            li.item(class:is-first=clsOn, data-idx=idx, data-last=if (loop.last) \"yes\" else \"no\") {it.name}: {it.code}\n"
+    + "      @else\n"
+    + "        p.empty 无\n"
+    + "    @include footer(year=2026)\n";
 
-    let ctx = tObj([
-        ("site", tObj([
-            ("lang", tStr("zh-Hans")),
-            ("title", tStr("句序 <Juxu>")),
-        ])),
-        ("rawBadge", tStr("<em>OK</em>")),
-        ("showList", tBool(true)),
-        ("items", tList([
-            tObj([("name", tStr("句")), ("code", tStr("qkd"))]),
-            tObj([("name", tStr("序")), ("code", tStr("ycbk"))]),
-        ])),
-    ]);
+  let ctx = tObj([
+    ("site", tObj([
+      ("lang", tStr("zh-Hans")),
+      ("title", tStr("句序 <Juxu>")),
+    ])),
+    ("rawBadge", tStr("<em>OK</em>")),
+    ("showList", tBool(true)),
+    ("items", tList([
+      tObj([("name", tStr("句")), ("code", tStr("qkd"))]),
+      tObj([("name", tStr("序")), ("code", tStr("ycbk"))]),
+    ])),
+  ]);
 
-    let partials: Map String String = mapNew();
-    mapInsert(partials, "footer", "footer.ft © {year} {site.lang}");
+  let partials: Map String String = mapNew();
+  mapInsert(partials, "footer", "footer.ft © {year} {site.lang}");
 
-    match renderTemplateWithPartials(tpl, ctx, partials) {
-        Err(e) -> panic("testRuntimeEval failed: " + e),
-        Ok(out) -> {
-            assertTrue("rt doctype", strStartsWith(out, "<!DOCTYPE html>\n<html lang=\"zh-Hans\">"));
-            assertTrue("rt escaped h1", strContains(out, "<h1>句序 &lt;Juxu&gt;</h1>"));
-            assertTrue("rt literal braces", strContains(out, "<p class=\"lead\">共 2 项：{literal}</p>"));
-            assertTrue("rt raw html", strContains(out, "<div class=\"raw\"><em>OK</em></div>"));
-            assertTrue("rt first li", strContains(out, "<li class=\"item is-first\" data-idx=\"0\" data-last=\"no\">句: qkd</li>"));
-            assertTrue("rt second li", strContains(out, "<li class=\"item\" data-idx=\"1\" data-last=\"yes\">序: ycbk</li>"));
-            assertTrue("rt partial", strContains(out, "<footer class=\"ft\">© 2026 zh-Hans</footer>"));
-            assertTrue("rt no comment", !strContains(out, "comment must not appear"))
+  match renderTemplateWithPartials(tpl, ctx, partials) {
+    Err(e) -> panic("testRuntimeEval failed: " + e),
+    Ok(out) -> {
+      assertTrue("rt doctype", strStartsWith(out, "<!DOCTYPE html>\n<html lang=\"zh-Hans\">"));
+      assertTrue("rt escaped h1", strContains(out, "<h1>句序 &lt;Juxu&gt;</h1>"));
+      assertTrue("rt literal braces", strContains(out, "<p class=\"lead\">共 2 项：{literal}</p>"));
+      assertTrue("rt raw html", strContains(out, "<div class=\"raw\"><em>OK</em></div>"));
+      assertTrue("rt first li", strContains(out, "<li class=\"item is-first\" data-idx=\"0\" data-last=\"no\">句: qkd</li>"));
+      assertTrue("rt second li", strContains(out, "<li class=\"item\" data-idx=\"1\" data-last=\"yes\">序: ycbk</li>"));
+      assertTrue("rt partial", strContains(out, "<footer class=\"ft\">© 2026 zh-Hans</footer>"));
+      assertTrue("rt no comment", !strContains(out, "comment must not appear"))
+    },
+  };
+
+  // Test JSON injection + @if / @else if / @else + @match + operators
+  let jsonRaw = "{\"mode\":\"wubi\",\"count\":3,\"price\":1.5,\"ok\":true,\"nested\":{\"arr\":[\"a\",\"b\"]},\"uni\":\"\\u53e5\\u5e8f\"}";
+  match parseJsonVal(jsonRaw) {
+    Err(e) -> panic("parseJsonVal failed: " + e),
+    Ok(jctx) -> {
+      let t2 = ".wrap\n"
+        + "  span.uni {uni}\n"
+        + "  span.calc {count * 2 + 1}\n"
+        + "  span.idx {nested.arr[1]}\n"
+        + "  @if count == 0\n"
+        + "    p zero\n"
+        + "  @else if count == 3 && ok\n"
+        + "    p three\n"
+        + "  @else\n"
+        + "    p other\n"
+        + "  @match mode\n"
+        + "    \"wubi\" -> span 五笔\n"
+        + "    _ -> span 其他\n";
+      match renderTemplate(t2, jctx) {
+        Err(e) -> panic("renderTemplate JSON failed: " + e),
+        Ok(out2) -> {
+          assertEqStr(
+            "json eval",
+            out2,
+            "<div class=\"wrap\"><span class=\"uni\">句序</span><span class=\"calc\">7</span><span class=\"idx\">b</span><p>three</p><span>五笔</span></div>"
+          )
         },
-    };
+      }
+    },
+  };
 
-    // Test JSON injection + @if / @else if / @else + @match + operators
-    let jsonRaw = "{\"mode\":\"wubi\",\"count\":3,\"price\":1.5,\"ok\":true,\"nested\":{\"arr\":[\"a\",\"b\"]},\"uni\":\"\\u53e5\\u5e8f\"}";
-    match parseJsonVal(jsonRaw) {
-        Err(e) -> panic("parseJsonVal failed: " + e),
-        Ok(jctx) -> {
-            let t2 = ".wrap\n"
-                + "  span.uni {uni}\n"
-                + "  span.calc {count * 2 + 1}\n"
-                + "  span.idx {nested.arr[1]}\n"
-                + "  @if count == 0\n"
-                + "    p zero\n"
-                + "  @else if count == 3 && ok\n"
-                + "    p three\n"
-                + "  @else\n"
-                + "    p other\n"
-                + "  @match mode\n"
-                + "    \"wubi\" -> span 五笔\n"
-                + "    _ -> span 其他\n";
-            match renderTemplate(t2, jctx) {
-                Err(e) -> panic("renderTemplate JSON failed: " + e),
-                Ok(out2) -> {
-                    assertEqStr(
-                        "json eval",
-                        out2,
-                        "<div class=\"wrap\"><span class=\"uni\">句序</span><span class=\"calc\">7</span><span class=\"idx\">b</span><p>three</p><span>五笔</span></div>"
-                    )
-                },
-            }
-        },
-    };
+  // Test renderTemplateNode composability + raw dot blocks (`style.` vs `pre.`)
+  let t3 = "section\n  style.\n    .a > .b { color: #000; }\n  pre.\n    a < b && c > d\n";
+  match renderTemplateNode(t3, tObj([])) {
+    Err(e) -> panic("renderTemplateNode failed: " + e),
+    Ok(node) -> {
+      let rendered = renderHtml(node);
+      assertTrue("style raw unescaped", strContains(rendered, "<style>.a > .b { color: #000; }</style>"));
+      assertTrue("pre text escaped", strContains(rendered, "<pre>a &lt; b &amp;&amp; c &gt; d</pre>"))
+    },
+  };
 
-    // Test renderTemplateNode composability + raw dot blocks (`style.` vs `pre.`)
-    let t3 = "section\n  style.\n    .a > .b { color: #000; }\n  pre.\n    a < b && c > d\n";
-    match renderTemplateNode(t3, tObj([])) {
-        Err(e) -> panic("renderTemplateNode failed: " + e),
-        Ok(node) -> {
-            let rendered = renderHtml(node);
-            assertTrue("style raw unescaped", strContains(rendered, "<style>.a > .b { color: #000; }</style>"));
-            assertTrue("pre text escaped", strContains(rendered, "<pre>a &lt; b &amp;&amp; c &gt; d</pre>"))
-        },
-    };
-
-    let _ = tFloat(0.0);
-    let _ = tNull();
-    ()
+  let _ = tFloat(0.0);
+  let _ = tNull();
+  ()
 }
 
 def testTemplateCompilerAndDiagnostics(): Void = {
-    let shtm = "@use std.str.{intToStr}\n"
-        + "@template Counter(count: Int, active: Bool) @dispatch Msg\n"
-        + "  #counter.card(class:is-active=active, data-count=intToStr(count))\n"
-        + "    h2 计数: {intToStr(count)}\n"
-        + "    button.btn(type=\"button\", disabled=count <= 0, @on:click=Dec) -\n"
-        + "    button.btn(type=\"button\", @on:click=Inc) +\n"
-        + "    @if count > 5\n"
-        + "      p.hi 高\n"
-        + "    @else\n"
-        + "      p.lo 低\n";
+  let shtm = "@use std.str.{intToStr}\n"
+    + "@template Counter(count: Int, active: Bool) @dispatch Msg\n"
+    + "  #counter.card(class:is-active=active, data-count=intToStr(count))\n"
+    + "    h2 计数: {intToStr(count)}\n"
+    + "    button.btn(type=\"button\", disabled=count <= 0, @on:click=Dec) -\n"
+    + "    button.btn(type=\"button\", @on:click=Inc) +\n"
+    + "    @if count > 5\n"
+    + "      p.hi 高\n"
+    + "    @else\n"
+    + "      p.lo 低\n";
 
-    match compileTemplate(shtm, "counter.shtm") {
-        Err(e) -> panic("compileTemplate failed: " + e),
-        Ok(code) -> {
-            assertTrue("gen use core", strContains(code, "use html.core as _h"));
-            assertTrue("gen user use", strContains(code, "use std.str.{intToStr}"));
-            assertTrue("gen dispatch sig", strContains(code, "pub def Counter(count: Int, active: Bool, dispatch: Msg -> Void): Node ="));
-            assertTrue("gen classes merge", strContains(code, "_h.classes([(\"card\", true), (\"is-active\", active)])"));
-            assertTrue("gen onEvent dispatch", strContains(code, "_h.onEvent(\"click\", _ -> dispatch(Inc))"));
-            assertTrue("gen bool attr", strContains(code, "_h.boolAttr(\"disabled\", count <= 0)"))
-        },
-    };
+  match compileTemplate(shtm, "counter.shtm") {
+    Err(e) -> panic("compileTemplate failed: " + e),
+    Ok(code) -> {
+      assertTrue("gen use core", strContains(code, "use html.core as _h"));
+      assertTrue("gen user use", strContains(code, "use std.str.{intToStr}"));
+      assertTrue("gen dispatch sig", strContains(code, "pub def Counter(count: Int, active: Bool, dispatch: Msg -> Void): Node ="));
+      assertTrue("gen classes merge", strContains(code, "_h.classes([(\"card\", true), (\"is-active\", active)])"));
+      assertTrue("gen onEvent dispatch", strContains(code, "_h.onEvent(\"click\", _ -> dispatch(Inc))"));
+      assertTrue("gen bool attr", strContains(code, "_h.boolAttr(\"disabled\", count <= 0)"))
+    },
+  };
 
-    // Diagnostics: tab indentation
-    match compileTemplate("@template A()\n\tdiv hi\n", "bad_tab.shtm") {
-        Ok(_) -> panic("expected tab error"),
-        Err(e) -> assertTrue("tab diag", strContains(e, "bad_tab.shtm:2:1: error: tabs")),
-    };
+  // Diagnostics: tab indentation
+  match compileTemplate("@template A()\n\tdiv hi\n", "bad_tab.shtm") {
+    Ok(_) -> panic("expected tab error"),
+    Err(e) -> assertTrue("tab diag", strContains(e, "bad_tab.shtm:2:1: error: tabs")),
+  };
 
-    // Diagnostics: unclosed interpolation
-    match compileTemplate("@template A()\n  p hello {name\n", "bad_interp.shtm") {
-        Ok(_) -> panic("expected unclosed brace error"),
-        Err(e) -> assertTrue("interp diag", strContains(e, "bad_interp.shtm:2:")),
-    };
+  // Diagnostics: unclosed interpolation
+  match compileTemplate("@template A()\n  p hello {name\n", "bad_interp.shtm") {
+    Ok(_) -> panic("expected unclosed brace error"),
+    Err(e) -> assertTrue("interp diag", strContains(e, "bad_interp.shtm:2:")),
+  };
 
-    // Diagnostics: void element with children
-    match compileTemplate("@template A()\n  br\n    span nope\n", "bad_void.shtm") {
-        Ok(_) -> panic("expected void children error"),
-        Err(e) -> assertTrue("void diag", strContains(e, "bad_void.shtm:3:") && strContains(e, "void element")),
-    };
+  // Diagnostics: void element with children
+  match compileTemplate("@template A()\n  br\n    span nope\n", "bad_void.shtm") {
+    Ok(_) -> panic("expected void children error"),
+    Err(e) -> assertTrue("void diag", strContains(e, "bad_void.shtm:3:") && strContains(e, "void element")),
+  };
 
-    // Diagnostics: orphan @else
-    match compileTemplate("@template A()\n  @else\n    p nope\n", "bad_else.shtm") {
-        Ok(_) -> panic("expected orphan @else error"),
-        Err(e) -> assertTrue("else diag", strContains(e, "bad_else.shtm:2:")),
-    }
+  // Diagnostics: orphan @else
+  match compileTemplate("@template A()\n  @else\n    p nope\n", "bad_else.shtm") {
+    Ok(_) -> panic("expected orphan @else error"),
+    Err(e) -> assertTrue("else diag", strContains(e, "bad_else.shtm:2:")),
+  }
 }
 
 pub def main(): Void = {
-    testCoreRendering();
-    testRuntimeEval();
-    testTemplateCompilerAndDiagnostics();
-    printLn("html.sdr spec: ALL PASSED")
+  testCoreRendering();
+  testRuntimeEval();
+  testTemplateCompilerAndDiagnostics();
+  printLn("html.sdr spec: ALL PASSED")
 }

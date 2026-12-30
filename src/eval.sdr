@@ -13,22 +13,22 @@ use std.map.{Map, mapNew, mapGet}
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{
-    intToStr, floatToStr, parseInt, parseFloat, strTrim, strStartsWith, strJoin,
-    isDigitByte, isAlphaByte, isAlphaNumByte
+  intToStr, floatToStr, parseInt, parseFloat, strTrim, strStartsWith, strJoin,
+  isDigitByte, isAlphaByte, isAlphaNumByte
 }
 use html.core.{
-    Node, Attr, Elem, VoidElem, Text, RawHtml, Fragment, Empty,
-    AttrKv, AttrBool, AttrNone,
-    cls, classes, id, mergeClass, renderHtml
+  Node, Attr, Elem, VoidElem, Text, RawHtml, Fragment, Empty,
+  AttrKv, AttrBool, AttrNone,
+  cls, classes, id, mergeClass, renderHtml
 }
 use html.template.{
-    TextPart, TpLit, TpExpr, TpRawExpr,
-    TplAttr, TaLit, TaInterp, TaExpr, TaBool, TaCondClass, TaEvent, TaKey,
-    ElseBranch, EbElseIf, EbElse,
-    MatchArm,
-    TplStmt, TsElem, TsText, TsExprText, TsRawExpr, TsRawLit, TsDoctype,
-    TsInclude, TsIf, TsFor, TsMatch, TsLet, TsRender,
-    parseStandaloneTemplate
+  TextPart, TpLit, TpExpr, TpRawExpr,
+  TplAttr, TaLit, TaInterp, TaExpr, TaBool, TaCondClass, TaEvent, TaKey,
+  ElseBranch, EbElseIf, EbElse,
+  MatchArm,
+  TplStmt, TsElem, TsText, TsExprText, TsRawExpr, TsRawLit, TsDoctype,
+  TsInclude, TsIf, TsFor, TsMatch, TsLet, TsRender,
+  parseStandaloneTemplate
 }
 
 // ============================================================================
@@ -37,20 +37,20 @@ use html.template.{
 
 /// Dynamically typed value injected into `.shtm` templates at runtime.
 pub data TmplVal {
-    /// UTF-8 string value.
-    TStr(String),
-    /// 64-bit signed integer value.
-    TInt(Int),
-    /// IEEE-754 64-bit floating-point value.
-    TFloat(Float),
-    /// Boolean value.
-    TBool(Bool),
-    /// Null / absent value.
-    TNull,
-    /// Ordered list of values.
-    TList(List TmplVal),
-    /// Named key-value record / object.
-    TObj(List (String, TmplVal)),
+  /// UTF-8 string value.
+  TStr(String),
+  /// 64-bit signed integer value.
+  TInt(Int),
+  /// IEEE-754 64-bit floating-point value.
+  TFloat(Float),
+  /// Boolean value.
+  TBool(Bool),
+  /// Null / absent value.
+  TNull,
+  /// Ordered list of values.
+  TList(List TmplVal),
+  /// Named key-value record / object.
+  TObj(List (String, TmplVal)),
 }
 
 /// Construct a string `TmplVal`.
@@ -76,323 +76,323 @@ pub def tObj(fields: List (String, TmplVal)): TmplVal = TObj(fields)
 
 /// Convert any `TmplVal` to its display string representation.
 pub def tToString(v: TmplVal): String = match v {
-    TStr(s) -> s,
-    TInt(n) -> intToStr(n),
-    TFloat(f) -> floatToStr(f),
-    TBool(b) -> if (b) "true" else "false",
-    TNull -> "",
-    TList(_) -> "[list]",
-    TObj(_) -> "[object]",
+  TStr(s) -> s,
+  TInt(n) -> intToStr(n),
+  TFloat(f) -> floatToStr(f),
+  TBool(b) -> if (b) "true" else "false",
+  TNull -> "",
+  TList(_) -> "[list]",
+  TObj(_) -> "[object]",
 }
 
 /// Evaluate template truthiness of `v` (`false`, `null`, `""`, `0`, `0.0`, `[]`, `{}` are falsy).
 pub def tIsTruthy(v: TmplVal): Bool = match v {
-    TBool(b) -> b,
-    TNull -> false,
-    TStr(s) -> strLen(s) > 0,
-    TInt(n) -> n != 0,
-    TFloat(f) -> f != 0.0,
-    TList(xs) -> !isEmpty(xs),
-    TObj(fs) -> !isEmpty(fs),
+  TBool(b) -> b,
+  TNull -> false,
+  TStr(s) -> strLen(s) > 0,
+  TInt(n) -> n != 0,
+  TFloat(f) -> f != 0.0,
+  TList(xs) -> !isEmpty(xs),
+  TObj(fs) -> !isEmpty(fs),
 }
 
 def tEquals(a: TmplVal, b: TmplVal): Bool = match (a, b) {
-    (TNull, TNull) -> true,
-    (TBool(x), TBool(y)) -> x == y,
-    (TInt(x), TInt(y)) -> x == y,
-    (TFloat(x), TFloat(y)) -> x == y,
-    (TInt(x), TFloat(y)) -> intToFloat(x) == y,
-    (TFloat(x), TInt(y)) -> x == intToFloat(y),
-    (TStr(x), TStr(y)) -> x == y,
-    _ -> false,
+  (TNull, TNull) -> true,
+  (TBool(x), TBool(y)) -> x == y,
+  (TInt(x), TInt(y)) -> x == y,
+  (TFloat(x), TFloat(y)) -> x == y,
+  (TInt(x), TFloat(y)) -> intToFloat(x) == y,
+  (TFloat(x), TInt(y)) -> x == intToFloat(y),
+  (TStr(x), TStr(y)) -> x == y,
+  _ -> false,
 }
 
 def lookupField(fields: List (String, TmplVal), key: String): Option TmplVal = {
-    let found: Cell (Option TmplVal) = cell None;
-    for (k, v) in fields {
-        if (k == key) {
-            found <- Some(v);
-            break
-        }
-    };
-    @found
+  let found: Cell (Option TmplVal) = cell None;
+  for (k, v) in fields {
+    if (k == key) {
+      found <- Some(v);
+      break
+    }
+  };
+  @found
 }
 
 def listGetIdx(xs: List TmplVal, idx: Int): Option TmplVal =
-    if (idx < 0) None
-    else {
-        let i = cell 0;
-        let found: Cell (Option TmplVal) = cell None;
-        for x in xs {
-            if (@i == idx) {
-                found <- Some(x);
-                break
-            };
-            i <- @i + 1
-        };
-        @found
-    }
+  if (idx < 0) None
+  else {
+    let i = cell 0;
+    let found: Cell (Option TmplVal) = cell None;
+    for x in xs {
+      if (@i == idx) {
+        found <- Some(x);
+        break
+      };
+      i <- @i + 1
+    };
+    @found
+  }
 
 // ============================================================================
 // Zero-Dependency RFC 8259 JSON Parser -> `TmplVal`
 // ============================================================================
 
 data JsonParser {
-    jpSrc: String,
-    jpLen: Int,
-    jpPos: Cell Int,
+  jpSrc: String,
+  jpLen: Int,
+  jpPos: Cell Int,
 }
 
 def failEval(msg: String): Result Void String = Err(msg)
 
 def jpSkipWs(jp: JsonParser): Void = {
-    while (@jp.jpPos < jp.jpLen) {
-        let b = strByteAt(jp.jpSrc, @jp.jpPos);
-        if (b == 32 || b == 9 || b == 10 || b == 13) {
-            jp.jpPos <- @jp.jpPos + 1
-        } else {
-            break
-        }
+  while (@jp.jpPos < jp.jpLen) {
+    let b = strByteAt(jp.jpSrc, @jp.jpPos);
+    if (b == 32 || b == 9 || b == 10 || b == 13) {
+      jp.jpPos <- @jp.jpPos + 1
+    } else {
+      break
     }
+  }
 }
 
 def hexVal(b: Int): Int =
-    if (b >= 48 && b <= 57) b - 48
-    else if (b >= 65 && b <= 70) b - 55
-    else if (b >= 97 && b <= 102) b - 87
-    else -1
+  if (b >= 48 && b <= 57) b - 48
+  else if (b >= 65 && b <= 70) b - 55
+  else if (b >= 97 && b <= 102) b - 87
+  else -1
 
 def pushUtf8CodePoint(out: Bytes, cp: Int): Void = {
-    if (cp < 0x80) {
-        bytesPushByte(out, cp)
-    } else if (cp < 0x800) {
-        bytesPushByte(out, 0xC0 | (cp >>> 6));
-        bytesPushByte(out, 0x80 | (cp & 0x3F))
-    } else if (cp < 0x10000) {
-        bytesPushByte(out, 0xE0 | (cp >>> 12));
-        bytesPushByte(out, 0x80 | ((cp >>> 6) & 0x3F));
-        bytesPushByte(out, 0x80 | (cp & 0x3F))
-    } else {
-        bytesPushByte(out, 0xF0 | (cp >>> 18));
-        bytesPushByte(out, 0x80 | ((cp >>> 12) & 0x3F));
-        bytesPushByte(out, 0x80 | ((cp >>> 6) & 0x3F));
-        bytesPushByte(out, 0x80 | (cp & 0x3F))
-    }
+  if (cp < 0x80) {
+    bytesPushByte(out, cp)
+  } else if (cp < 0x800) {
+    bytesPushByte(out, 0xC0 | (cp >>> 6));
+    bytesPushByte(out, 0x80 | (cp & 0x3F))
+  } else if (cp < 0x10000) {
+    bytesPushByte(out, 0xE0 | (cp >>> 12));
+    bytesPushByte(out, 0x80 | ((cp >>> 6) & 0x3F));
+    bytesPushByte(out, 0x80 | (cp & 0x3F))
+  } else {
+    bytesPushByte(out, 0xF0 | (cp >>> 18));
+    bytesPushByte(out, 0x80 | ((cp >>> 12) & 0x3F));
+    bytesPushByte(out, 0x80 | ((cp >>> 6) & 0x3F));
+    bytesPushByte(out, 0x80 | (cp & 0x3F))
+  }
 }
 
 def jpParseHex4(jp: JsonParser): Result Int String = {
-    let p = @jp.jpPos;
-    if (p + 4 > jp.jpLen) {
-        Err("json: truncated \\uXXXX escape at byte " + intToStr(p))
+  let p = @jp.jpPos;
+  if (p + 4 > jp.jpLen) {
+    Err("json: truncated \\uXXXX escape at byte " + intToStr(p))
+  } else {
+    let d0 = hexVal(strByteAt(jp.jpSrc, p));
+    let d1 = hexVal(strByteAt(jp.jpSrc, p + 1));
+    let d2 = hexVal(strByteAt(jp.jpSrc, p + 2));
+    let d3 = hexVal(strByteAt(jp.jpSrc, p + 3));
+    if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
+      Err("json: invalid hex digit in \\uXXXX escape at byte " + intToStr(p))
     } else {
-        let d0 = hexVal(strByteAt(jp.jpSrc, p));
-        let d1 = hexVal(strByteAt(jp.jpSrc, p + 1));
-        let d2 = hexVal(strByteAt(jp.jpSrc, p + 2));
-        let d3 = hexVal(strByteAt(jp.jpSrc, p + 3));
-        if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
-            Err("json: invalid hex digit in \\uXXXX escape at byte " + intToStr(p))
-        } else {
-            jp.jpPos <- p + 4;
-            Ok((d0 << 12) | (d1 << 8) | (d2 << 4) | d3)
-        }
+      jp.jpPos <- p + 4;
+      Ok((d0 << 12) | (d1 << 8) | (d2 << 4) | d3)
     }
+  }
 }
 
 def jpParseString(jp: JsonParser): Result String String = {
-    if (@jp.jpPos >= jp.jpLen || strByteAt(jp.jpSrc, @jp.jpPos) != 34) {
-        failEval("json: expected '\"' at byte " + intToStr(@jp.jpPos))?
-    };
-    jp.jpPos <- @jp.jpPos + 1;
-    let out = bytesWithCap(32);
-    let closed = cell false;
-    while (@jp.jpPos < jp.jpLen) {
-        let p = @jp.jpPos;
-        let b = strByteAt(jp.jpSrc, p);
-        if (b == 34) {
-            jp.jpPos <- p + 1;
-            closed <- true;
-            break
-        } else if (b == 92) {
-            if (p + 1 >= jp.jpLen) {
-                failEval("json: unterminated escape sequence")?
-            };
-            let esc = strByteAt(jp.jpSrc, p + 1);
-            jp.jpPos <- p + 2;
-            if (esc == 34) { bytesPushByte(out, 34) }
-            else if (esc == 92) { bytesPushByte(out, 92) }
-            else if (esc == 47) { bytesPushByte(out, 47) }
-            else if (esc == 98) { bytesPushByte(out, 8) }
-            else if (esc == 102) { bytesPushByte(out, 12) }
-            else if (esc == 110) { bytesPushByte(out, 10) }
-            else if (esc == 114) { bytesPushByte(out, 13) }
-            else if (esc == 116) { bytesPushByte(out, 9) }
-            else if (esc == 117) {
-                let u1 = jpParseHex4(jp)?;
-                if (u1 >= 0xD800 && u1 <= 0xDBFF
-                    && @jp.jpPos + 2 <= jp.jpLen
-                    && strByteAt(jp.jpSrc, @jp.jpPos) == 92
-                    && strByteAt(jp.jpSrc, @jp.jpPos + 1) == 117) {
-                    jp.jpPos <- @jp.jpPos + 2;
-                    let u2 = jpParseHex4(jp)?;
-                    let cp = 0x10000 + ((u1 - 0xD800) << 10) + (u2 - 0xDC00);
-                    pushUtf8CodePoint(out, cp)
-                } else {
-                    pushUtf8CodePoint(out, u1)
-                }
-            } else {
-                failEval("json: invalid escape sequence at byte " + intToStr(p))?
-            }
-        } else {
-            bytesPushByte(out, b);
-            jp.jpPos <- p + 1
-        }
-    };
-    if (!@closed) Err("json: unterminated string literal")
-    else Ok(bytesToString(out))
-}
-
-def jpParseNumber(jp: JsonParser): Result TmplVal String = {
-    let start = @jp.jpPos;
-    let isFloat = cell false;
-    if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 45) {
-        jp.jpPos <- @jp.jpPos + 1
-    };
-    while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-        jp.jpPos <- @jp.jpPos + 1
-    };
-    if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 46) {
-        isFloat <- true;
-        jp.jpPos <- @jp.jpPos + 1;
-        while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-            jp.jpPos <- @jp.jpPos + 1
-        }
-    };
-    if (@jp.jpPos < jp.jpLen) {
-        let eb = strByteAt(jp.jpSrc, @jp.jpPos);
-        if (eb == 101 || eb == 69) {
-            isFloat <- true;
-            jp.jpPos <- @jp.jpPos + 1;
-            if (@jp.jpPos < jp.jpLen) {
-                let sb = strByteAt(jp.jpSrc, @jp.jpPos);
-                if (sb == 43 || sb == 45) { jp.jpPos <- @jp.jpPos + 1 }
-            };
-            while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-                jp.jpPos <- @jp.jpPos + 1
-            }
-        }
-    };
-    let slice = strSlice(jp.jpSrc, start, @jp.jpPos);
-    if (@isFloat) {
-        match parseFloat(slice) {
-            Ok(f) -> Ok(TFloat(f)),
-            Err(e) -> Err("json: invalid float '" + slice + "': " + e),
-        }
-    } else {
-        match parseInt(slice) {
-            Ok(n) -> Ok(TInt(n)),
-            Err(e) -> Err("json: invalid int '" + slice + "': " + e),
-        }
-    }
-}
-
-def jpParseVal(jp: JsonParser): Result TmplVal String = {
-    jpSkipWs(jp);
-    if (@jp.jpPos >= jp.jpLen) {
-        Err("json: unexpected end of input")
-    } else {
+  if (@jp.jpPos >= jp.jpLen || strByteAt(jp.jpSrc, @jp.jpPos) != 34) {
+    failEval("json: expected '\"' at byte " + intToStr(@jp.jpPos))?
+  };
+  jp.jpPos <- @jp.jpPos + 1;
+  let out = bytesWithCap(32);
+  let closed = cell false;
+  while (@jp.jpPos < jp.jpLen) {
     let p = @jp.jpPos;
     let b = strByteAt(jp.jpSrc, p);
     if (b == 34) {
-        let s = jpParseString(jp)?;
-        Ok(TStr(s))
-    } else if (b == 91) {
-        jp.jpPos <- p + 1;
-        jpSkipWs(jp);
-        let itemsRev: Cell (List TmplVal) = cell Nil;
-        if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 93) {
-            jp.jpPos <- @jp.jpPos + 1;
-            Ok(TList(Nil))
+      jp.jpPos <- p + 1;
+      closed <- true;
+      break
+    } else if (b == 92) {
+      if (p + 1 >= jp.jpLen) {
+        failEval("json: unterminated escape sequence")?
+      };
+      let esc = strByteAt(jp.jpSrc, p + 1);
+      jp.jpPos <- p + 2;
+      if (esc == 34) { bytesPushByte(out, 34) }
+      else if (esc == 92) { bytesPushByte(out, 92) }
+      else if (esc == 47) { bytesPushByte(out, 47) }
+      else if (esc == 98) { bytesPushByte(out, 8) }
+      else if (esc == 102) { bytesPushByte(out, 12) }
+      else if (esc == 110) { bytesPushByte(out, 10) }
+      else if (esc == 114) { bytesPushByte(out, 13) }
+      else if (esc == 116) { bytesPushByte(out, 9) }
+      else if (esc == 117) {
+        let u1 = jpParseHex4(jp)?;
+        if (u1 >= 0xD800 && u1 <= 0xDBFF
+          && @jp.jpPos + 2 <= jp.jpLen
+          && strByteAt(jp.jpSrc, @jp.jpPos) == 92
+          && strByteAt(jp.jpSrc, @jp.jpPos + 1) == 117) {
+          jp.jpPos <- @jp.jpPos + 2;
+          let u2 = jpParseHex4(jp)?;
+          let cp = 0x10000 + ((u1 - 0xD800) << 10) + (u2 - 0xDC00);
+          pushUtf8CodePoint(out, cp)
         } else {
-            while (true) {
-                let v = jpParseVal(jp)?;
-                itemsRev <- Cons(v, @itemsRev);
-                jpSkipWs(jp);
-                if (@jp.jpPos >= jp.jpLen) {
-                    failEval("json: unterminated array")?
-                };
-                let sep = strByteAt(jp.jpSrc, @jp.jpPos);
-                if (sep == 44) {
-                    jp.jpPos <- @jp.jpPos + 1
-                } else if (sep == 93) {
-                    jp.jpPos <- @jp.jpPos + 1;
-                    break
-                } else {
-                    failEval("json: expected ',' or ']' in array at byte " + intToStr(@jp.jpPos))?
-                }
-            };
-            Ok(TList(listRev(@itemsRev)))
+          pushUtf8CodePoint(out, u1)
         }
-    } else if (b == 123) {
-        jp.jpPos <- p + 1;
-        jpSkipWs(jp);
-        let fieldsRev: Cell (List (String, TmplVal)) = cell Nil;
-        if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 125) {
-            jp.jpPos <- @jp.jpPos + 1;
-            Ok(TObj(Nil))
-        } else {
-            while (true) {
-                jpSkipWs(jp);
-                let k = jpParseString(jp)?;
-                jpSkipWs(jp);
-                if (@jp.jpPos >= jp.jpLen || strByteAt(jp.jpSrc, @jp.jpPos) != 58) {
-                    failEval("json: expected ':' after key '" + k + "'")?
-                };
-                jp.jpPos <- @jp.jpPos + 1;
-                let v = jpParseVal(jp)?;
-                fieldsRev <- Cons((k, v), @fieldsRev);
-                jpSkipWs(jp);
-                if (@jp.jpPos >= jp.jpLen) {
-                    failEval("json: unterminated object")?
-                };
-                let sep = strByteAt(jp.jpSrc, @jp.jpPos);
-                if (sep == 44) {
-                    jp.jpPos <- @jp.jpPos + 1
-                } else if (sep == 125) {
-                    jp.jpPos <- @jp.jpPos + 1;
-                    break
-                } else {
-                    failEval("json: expected ',' or '}' in object at byte " + intToStr(@jp.jpPos))?
-                }
-            };
-            Ok(TObj(listRev(@fieldsRev)))
-        }
-    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "true")) {
-        jp.jpPos <- p + 4;
-        Ok(TBool(true))
-    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "false")) {
-        jp.jpPos <- p + 5;
-        Ok(TBool(false))
-    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "null")) {
-        jp.jpPos <- p + 4;
-        Ok(TNull)
-    } else if (b == 45 || isDigitByte(b)) {
-        jpParseNumber(jp)
+      } else {
+        failEval("json: invalid escape sequence at byte " + intToStr(p))?
+      }
     } else {
-        Err("json: unexpected character at byte " + intToStr(p))
+      bytesPushByte(out, b);
+      jp.jpPos <- p + 1
     }
+  };
+  if (!@closed) Err("json: unterminated string literal")
+  else Ok(bytesToString(out))
+}
+
+def jpParseNumber(jp: JsonParser): Result TmplVal String = {
+  let start = @jp.jpPos;
+  let isFloat = cell false;
+  if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 45) {
+    jp.jpPos <- @jp.jpPos + 1
+  };
+  while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+    jp.jpPos <- @jp.jpPos + 1
+  };
+  if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 46) {
+    isFloat <- true;
+    jp.jpPos <- @jp.jpPos + 1;
+    while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+      jp.jpPos <- @jp.jpPos + 1
     }
+  };
+  if (@jp.jpPos < jp.jpLen) {
+    let eb = strByteAt(jp.jpSrc, @jp.jpPos);
+    if (eb == 101 || eb == 69) {
+      isFloat <- true;
+      jp.jpPos <- @jp.jpPos + 1;
+      if (@jp.jpPos < jp.jpLen) {
+        let sb = strByteAt(jp.jpSrc, @jp.jpPos);
+        if (sb == 43 || sb == 45) { jp.jpPos <- @jp.jpPos + 1 }
+      };
+      while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+        jp.jpPos <- @jp.jpPos + 1
+      }
+    }
+  };
+  let slice = strSlice(jp.jpSrc, start, @jp.jpPos);
+  if (@isFloat) {
+    match parseFloat(slice) {
+      Ok(f) -> Ok(TFloat(f)),
+      Err(e) -> Err("json: invalid float '" + slice + "': " + e),
+    }
+  } else {
+    match parseInt(slice) {
+      Ok(n) -> Ok(TInt(n)),
+      Err(e) -> Err("json: invalid int '" + slice + "': " + e),
+    }
+  }
+}
+
+def jpParseVal(jp: JsonParser): Result TmplVal String = {
+  jpSkipWs(jp);
+  if (@jp.jpPos >= jp.jpLen) {
+    Err("json: unexpected end of input")
+  } else {
+    let p = @jp.jpPos;
+    let b = strByteAt(jp.jpSrc, p);
+    if (b == 34) {
+      let s = jpParseString(jp)?;
+      Ok(TStr(s))
+    } else if (b == 91) {
+      jp.jpPos <- p + 1;
+      jpSkipWs(jp);
+      let itemsRev: Cell (List TmplVal) = cell Nil;
+      if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 93) {
+        jp.jpPos <- @jp.jpPos + 1;
+        Ok(TList(Nil))
+      } else {
+        while (true) {
+          let v = jpParseVal(jp)?;
+          itemsRev <- Cons(v, @itemsRev);
+          jpSkipWs(jp);
+          if (@jp.jpPos >= jp.jpLen) {
+            failEval("json: unterminated array")?
+          };
+          let sep = strByteAt(jp.jpSrc, @jp.jpPos);
+          if (sep == 44) {
+            jp.jpPos <- @jp.jpPos + 1
+          } else if (sep == 93) {
+            jp.jpPos <- @jp.jpPos + 1;
+            break
+          } else {
+            failEval("json: expected ',' or ']' in array at byte " + intToStr(@jp.jpPos))?
+          }
+        };
+        Ok(TList(listRev(@itemsRev)))
+      }
+    } else if (b == 123) {
+      jp.jpPos <- p + 1;
+      jpSkipWs(jp);
+      let fieldsRev: Cell (List (String, TmplVal)) = cell Nil;
+      if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 125) {
+        jp.jpPos <- @jp.jpPos + 1;
+        Ok(TObj(Nil))
+      } else {
+        while (true) {
+          jpSkipWs(jp);
+          let k = jpParseString(jp)?;
+          jpSkipWs(jp);
+          if (@jp.jpPos >= jp.jpLen || strByteAt(jp.jpSrc, @jp.jpPos) != 58) {
+            failEval("json: expected ':' after key '" + k + "'")?
+          };
+          jp.jpPos <- @jp.jpPos + 1;
+          let v = jpParseVal(jp)?;
+          fieldsRev <- Cons((k, v), @fieldsRev);
+          jpSkipWs(jp);
+          if (@jp.jpPos >= jp.jpLen) {
+            failEval("json: unterminated object")?
+          };
+          let sep = strByteAt(jp.jpSrc, @jp.jpPos);
+          if (sep == 44) {
+            jp.jpPos <- @jp.jpPos + 1
+          } else if (sep == 125) {
+            jp.jpPos <- @jp.jpPos + 1;
+            break
+          } else {
+            failEval("json: expected ',' or '}' in object at byte " + intToStr(@jp.jpPos))?
+          }
+        };
+        Ok(TObj(listRev(@fieldsRev)))
+      }
+    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "true")) {
+      jp.jpPos <- p + 4;
+      Ok(TBool(true))
+    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "false")) {
+      jp.jpPos <- p + 5;
+      Ok(TBool(false))
+    } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "null")) {
+      jp.jpPos <- p + 4;
+      Ok(TNull)
+    } else if (b == 45 || isDigitByte(b)) {
+      jpParseNumber(jp)
+    } else {
+      Err("json: unexpected character at byte " + intToStr(p))
+    }
+  }
 }
 
 /// Parse a JSON string directly into a `TmplVal` for runtime template injection.
 pub def parseJsonVal(raw: String): Result TmplVal String = {
-    let jp = JsonParser { jpSrc: raw, jpLen: strLen(raw), jpPos: cell 0 };
-    let v = jpParseVal(jp)?;
-    jpSkipWs(jp);
-    if (@jp.jpPos < jp.jpLen) {
-        Err("json: unexpected trailing content at byte " + intToStr(@jp.jpPos))
-    } else {
-        Ok(v)
-    }
+  let jp = JsonParser { jpSrc: raw, jpLen: strLen(raw), jpPos: cell 0 };
+  let v = jpParseVal(jp)?;
+  jpSkipWs(jp);
+  if (@jp.jpPos < jp.jpLen) {
+    Err("json: unexpected trailing content at byte " + intToStr(@jp.jpPos))
+  } else {
+    Ok(v)
+  }
 }
 
 // ============================================================================
@@ -400,441 +400,441 @@ pub def parseJsonVal(raw: String): Result TmplVal String = {
 // ============================================================================
 
 data ExprParser {
-    epSrc: String,
-    epLen: Int,
-    epPos: Cell Int,
-    epEnv: List (String, TmplVal),
+  epSrc: String,
+  epLen: Int,
+  epPos: Cell Int,
+  epEnv: List (String, TmplVal),
 }
 
 def epSkipWs(ep: ExprParser): Void = {
-    while (@ep.epPos < ep.epLen) {
-        let b = strByteAt(ep.epSrc, @ep.epPos);
-        if (b == 32 || b == 9 || b == 10 || b == 13) {
-            ep.epPos <- @ep.epPos + 1
-        } else {
-            break
-        }
+  while (@ep.epPos < ep.epLen) {
+    let b = strByteAt(ep.epSrc, @ep.epPos);
+    if (b == 32 || b == 9 || b == 10 || b == 13) {
+      ep.epPos <- @ep.epPos + 1
+    } else {
+      break
     }
+  }
 }
 
 def epStartsWithOp(ep: ExprParser, op: String): Bool = {
-    let p = @ep.epPos;
-    let on = strLen(op);
-    if (p + on > ep.epLen) false
-    else strSlice(ep.epSrc, p, p + on) == op
+  let p = @ep.epPos;
+  let on = strLen(op);
+  if (p + on > ep.epLen) false
+  else strSlice(ep.epSrc, p, p + on) == op
 }
 
 def epStartsWithKeyword(ep: ExprParser, kw: String): Bool = {
-    let p = @ep.epPos;
-    let kn = strLen(kw);
-    if (p + kn > ep.epLen) false
-    else if (strSlice(ep.epSrc, p, p + kn) != kw) false
-    else if (p + kn == ep.epLen) true
-    else {
-        let nxt = strByteAt(ep.epSrc, p + kn);
-        !(isAlphaNumByte(nxt) || nxt == 95)
-    }
+  let p = @ep.epPos;
+  let kn = strLen(kw);
+  if (p + kn > ep.epLen) false
+  else if (strSlice(ep.epSrc, p, p + kn) != kw) false
+  else if (p + kn == ep.epLen) true
+  else {
+    let nxt = strByteAt(ep.epSrc, p + kn);
+    !(isAlphaNumByte(nxt) || nxt == 95)
+  }
 }
 
 def epParseString(ep: ExprParser, quoteByte: Int): Result String String = {
-    ep.epPos <- @ep.epPos + 1;
-    let out = bytesWithCap(32);
-    let closed = cell false;
-    while (@ep.epPos < ep.epLen) {
-        let p = @ep.epPos;
-        let b = strByteAt(ep.epSrc, p);
-        if (b == quoteByte) {
-            ep.epPos <- p + 1;
-            closed <- true;
-            break
-        } else if (b == 92 && p + 1 < ep.epLen) {
-            let nxt = strByteAt(ep.epSrc, p + 1);
-            ep.epPos <- p + 2;
-            if (nxt == 110) { bytesPushByte(out, 10) }
-            else if (nxt == 114) { bytesPushByte(out, 13) }
-            else if (nxt == 116) { bytesPushByte(out, 9) }
-            else { bytesPushByte(out, nxt) }
-        } else {
-            bytesPushByte(out, b);
-            ep.epPos <- p + 1
-        }
-    };
-    if (!@closed) Err("template expr: unterminated string literal in '" + ep.epSrc + "'")
-    else Ok(bytesToString(out))
+  ep.epPos <- @ep.epPos + 1;
+  let out = bytesWithCap(32);
+  let closed = cell false;
+  while (@ep.epPos < ep.epLen) {
+    let p = @ep.epPos;
+    let b = strByteAt(ep.epSrc, p);
+    if (b == quoteByte) {
+      ep.epPos <- p + 1;
+      closed <- true;
+      break
+    } else if (b == 92 && p + 1 < ep.epLen) {
+      let nxt = strByteAt(ep.epSrc, p + 1);
+      ep.epPos <- p + 2;
+      if (nxt == 110) { bytesPushByte(out, 10) }
+      else if (nxt == 114) { bytesPushByte(out, 13) }
+      else if (nxt == 116) { bytesPushByte(out, 9) }
+      else { bytesPushByte(out, nxt) }
+    } else {
+      bytesPushByte(out, b);
+      ep.epPos <- p + 1
+    }
+  };
+  if (!@closed) Err("template expr: unterminated string literal in '" + ep.epSrc + "'")
+  else Ok(bytesToString(out))
 }
 
 def epParseAtom(ep: ExprParser): Result TmplVal String = {
-    epSkipWs(ep);
-    if (@ep.epPos >= ep.epLen) {
-        Err("template expr: unexpected end of expression '" + ep.epSrc + "'")
-    } else {
-        let p = @ep.epPos;
-        let b = strByteAt(ep.epSrc, p);
-        if (b == 40) {
-            ep.epPos <- p + 1;
-            let v = epParseCond(ep)?;
-            epSkipWs(ep);
-            if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 41) {
-                Err("template expr: expected ')' in '" + ep.epSrc + "'")
-            } else {
-                ep.epPos <- @ep.epPos + 1;
-                Ok(v)
-            }
-        } else if (b == 34 || b == 39) {
-            let s = epParseString(ep, b)?;
-            Ok(TStr(s))
-        } else if (isDigitByte(b)) {
-            let start = p;
-            let isFlt = cell false;
-            while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
-                ep.epPos <- @ep.epPos + 1
-            };
-            if (@ep.epPos + 1 < ep.epLen
-                && strByteAt(ep.epSrc, @ep.epPos) == 46
-                && isDigitByte(strByteAt(ep.epSrc, @ep.epPos + 1))) {
-                isFlt <- true;
-                ep.epPos <- @ep.epPos + 1;
-                while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
-                    ep.epPos <- @ep.epPos + 1
-                }
-            };
-            let slice = strSlice(ep.epSrc, start, @ep.epPos);
-            if (@isFlt) {
-                match parseFloat(slice) {
-                    Ok(f) -> Ok(TFloat(f)),
-                    Err(e) -> Err("template expr: invalid float '" + slice + "': " + e),
-                }
-            } else {
-                match parseInt(slice) {
-                    Ok(n) -> Ok(TInt(n)),
-                    Err(e) -> Err("template expr: invalid int '" + slice + "': " + e),
-                }
-            }
-        } else if (epStartsWithKeyword(ep, "true")) {
-            ep.epPos <- p + 4;
-            Ok(TBool(true))
-        } else if (epStartsWithKeyword(ep, "false")) {
-            ep.epPos <- p + 5;
-            Ok(TBool(false))
-        } else if (epStartsWithKeyword(ep, "null")) {
-            ep.epPos <- p + 4;
-            Ok(TNull)
-        } else if (isAlphaByte(b) || b == 95) {
-            let start = p;
-            while (@ep.epPos < ep.epLen) {
-                let c = strByteAt(ep.epSrc, @ep.epPos);
-                if (isAlphaNumByte(c) || c == 95) { ep.epPos <- @ep.epPos + 1 }
-                else { break }
-            };
-            let ident = strSlice(ep.epSrc, start, @ep.epPos);
-            epSkipWs(ep);
-            // Built-in helper calls: `len(x)` / `str(x)` / `intToStr(x)`
-            if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 40) {
-                ep.epPos <- @ep.epPos + 1;
-                let arg = epParseCond(ep)?;
-                epSkipWs(ep);
-                if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 41) {
-                    Err("template expr: expected ')' after call to '" + ident + "'")
-                } else {
-                    ep.epPos <- @ep.epPos + 1;
-                    if (ident == "len") {
-                        match arg {
-                            TStr(s) -> Ok(TInt(strLen(s))),
-                            TList(xs) -> Ok(TInt(len(xs))),
-                            TObj(fs) -> Ok(TInt(len(fs))),
-                            _ -> Ok(TInt(0)),
-                        }
-                    } else if (ident == "str" || ident == "intToStr") {
-                        Ok(TStr(tToString(arg)))
-                    } else {
-                        Err("template expr: unknown function '" + ident + "' in runtime evaluator")
-                    }
-                }
-            } else {
-                match lookupField(ep.epEnv, ident) {
-                    Some(v) -> Ok(v),
-                    None -> Ok(TNull),
-                }
-            }
-        } else {
-            Err("template expr: unexpected token in '" + ep.epSrc + "' at offset " + intToStr(p))
+  epSkipWs(ep);
+  if (@ep.epPos >= ep.epLen) {
+    Err("template expr: unexpected end of expression '" + ep.epSrc + "'")
+  } else {
+    let p = @ep.epPos;
+    let b = strByteAt(ep.epSrc, p);
+    if (b == 40) {
+      ep.epPos <- p + 1;
+      let v = epParseCond(ep)?;
+      epSkipWs(ep);
+      if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 41) {
+        Err("template expr: expected ')' in '" + ep.epSrc + "'")
+      } else {
+        ep.epPos <- @ep.epPos + 1;
+        Ok(v)
+      }
+    } else if (b == 34 || b == 39) {
+      let s = epParseString(ep, b)?;
+      Ok(TStr(s))
+    } else if (isDigitByte(b)) {
+      let start = p;
+      let isFlt = cell false;
+      while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
+        ep.epPos <- @ep.epPos + 1
+      };
+      if (@ep.epPos + 1 < ep.epLen
+        && strByteAt(ep.epSrc, @ep.epPos) == 46
+        && isDigitByte(strByteAt(ep.epSrc, @ep.epPos + 1))) {
+        isFlt <- true;
+        ep.epPos <- @ep.epPos + 1;
+        while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
+          ep.epPos <- @ep.epPos + 1
         }
+      };
+      let slice = strSlice(ep.epSrc, start, @ep.epPos);
+      if (@isFlt) {
+        match parseFloat(slice) {
+          Ok(f) -> Ok(TFloat(f)),
+          Err(e) -> Err("template expr: invalid float '" + slice + "': " + e),
+        }
+      } else {
+        match parseInt(slice) {
+          Ok(n) -> Ok(TInt(n)),
+          Err(e) -> Err("template expr: invalid int '" + slice + "': " + e),
+        }
+      }
+    } else if (epStartsWithKeyword(ep, "true")) {
+      ep.epPos <- p + 4;
+      Ok(TBool(true))
+    } else if (epStartsWithKeyword(ep, "false")) {
+      ep.epPos <- p + 5;
+      Ok(TBool(false))
+    } else if (epStartsWithKeyword(ep, "null")) {
+      ep.epPos <- p + 4;
+      Ok(TNull)
+    } else if (isAlphaByte(b) || b == 95) {
+      let start = p;
+      while (@ep.epPos < ep.epLen) {
+        let c = strByteAt(ep.epSrc, @ep.epPos);
+        if (isAlphaNumByte(c) || c == 95) { ep.epPos <- @ep.epPos + 1 }
+        else { break }
+      };
+      let ident = strSlice(ep.epSrc, start, @ep.epPos);
+      epSkipWs(ep);
+      // Built-in helper calls: `len(x)` / `str(x)` / `intToStr(x)`
+      if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 40) {
+        ep.epPos <- @ep.epPos + 1;
+        let arg = epParseCond(ep)?;
+        epSkipWs(ep);
+        if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 41) {
+          Err("template expr: expected ')' after call to '" + ident + "'")
+        } else {
+          ep.epPos <- @ep.epPos + 1;
+          if (ident == "len") {
+            match arg {
+              TStr(s) -> Ok(TInt(strLen(s))),
+              TList(xs) -> Ok(TInt(len(xs))),
+              TObj(fs) -> Ok(TInt(len(fs))),
+              _ -> Ok(TInt(0)),
+            }
+          } else if (ident == "str" || ident == "intToStr") {
+            Ok(TStr(tToString(arg)))
+          } else {
+            Err("template expr: unknown function '" + ident + "' in runtime evaluator")
+          }
+        }
+      } else {
+        match lookupField(ep.epEnv, ident) {
+          Some(v) -> Ok(v),
+          None -> Ok(TNull),
+        }
+      }
+    } else {
+      Err("template expr: unexpected token in '" + ep.epSrc + "' at offset " + intToStr(p))
     }
+  }
 }
 
 def epParsePostfix(ep: ExprParser): Result TmplVal String = {
-    let cur = cell (epParseAtom(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (@ep.epPos >= ep.epLen) { break };
-        let b = strByteAt(ep.epSrc, @ep.epPos);
-        if (b == 46) {
-            ep.epPos <- @ep.epPos + 1;
-            let start = @ep.epPos;
-            while (@ep.epPos < ep.epLen) {
-                let c = strByteAt(ep.epSrc, @ep.epPos);
-                if (isAlphaNumByte(c) || c == 95 || c == 45) { ep.epPos <- @ep.epPos + 1 }
-                else { break }
-            };
-            if (@ep.epPos == start) {
-                failEval("template expr: expected field name after '.' in '" + ep.epSrc + "'")?
-            };
-            let field = strSlice(ep.epSrc, start, @ep.epPos);
-            cur <- match @cur {
-                TObj(fs) -> match lookupField(fs, field) {
-                    Some(fv) -> fv,
-                    None -> TNull,
-                },
-                TList(xs) if (field == "length") -> TInt(len(xs)),
-                TStr(s) if (field == "length") -> TInt(strLen(s)),
-                _ -> TNull,
-            }
-        } else if (b == 91) {
-            ep.epPos <- @ep.epPos + 1;
-            let keyVal = epParseCond(ep)?;
-            epSkipWs(ep);
-            if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 93) {
-                failEval("template expr: expected ']' in '" + ep.epSrc + "'")?
-            };
-            ep.epPos <- @ep.epPos + 1;
-            cur <- match (@cur, keyVal) {
-                (TList(xs), TInt(idx)) -> match listGetIdx(xs, idx) { Some(v) -> v, None -> TNull },
-                (TObj(fs), TStr(k)) -> match lookupField(fs, k) { Some(v) -> v, None -> TNull },
-                _ -> TNull,
-            }
-        } else {
-            break
-        }
-    };
-    Ok(@cur)
+  let cur = cell (epParseAtom(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (@ep.epPos >= ep.epLen) { break };
+    let b = strByteAt(ep.epSrc, @ep.epPos);
+    if (b == 46) {
+      ep.epPos <- @ep.epPos + 1;
+      let start = @ep.epPos;
+      while (@ep.epPos < ep.epLen) {
+        let c = strByteAt(ep.epSrc, @ep.epPos);
+        if (isAlphaNumByte(c) || c == 95 || c == 45) { ep.epPos <- @ep.epPos + 1 }
+        else { break }
+      };
+      if (@ep.epPos == start) {
+        failEval("template expr: expected field name after '.' in '" + ep.epSrc + "'")?
+      };
+      let field = strSlice(ep.epSrc, start, @ep.epPos);
+      cur <- match @cur {
+        TObj(fs) -> match lookupField(fs, field) {
+          Some(fv) -> fv,
+          None -> TNull,
+        },
+        TList(xs) if (field == "length") -> TInt(len(xs)),
+        TStr(s) if (field == "length") -> TInt(strLen(s)),
+        _ -> TNull,
+      }
+    } else if (b == 91) {
+      ep.epPos <- @ep.epPos + 1;
+      let keyVal = epParseCond(ep)?;
+      epSkipWs(ep);
+      if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 93) {
+        failEval("template expr: expected ']' in '" + ep.epSrc + "'")?
+      };
+      ep.epPos <- @ep.epPos + 1;
+      cur <- match (@cur, keyVal) {
+        (TList(xs), TInt(idx)) -> match listGetIdx(xs, idx) { Some(v) -> v, None -> TNull },
+        (TObj(fs), TStr(k)) -> match lookupField(fs, k) { Some(v) -> v, None -> TNull },
+        _ -> TNull,
+      }
+    } else {
+      break
+    }
+  };
+  Ok(@cur)
 }
 
 def epParseUnary(ep: ExprParser): Result TmplVal String = {
-    epSkipWs(ep);
-    if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 33) {
-        ep.epPos <- @ep.epPos + 1;
-        let v = epParseUnary(ep)?;
-        Ok(TBool(!tIsTruthy(v)))
-    } else if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 45) {
-        ep.epPos <- @ep.epPos + 1;
-        let v = epParseUnary(ep)?;
-        match v {
-            TInt(n) -> Ok(TInt(0 - n)),
-            TFloat(f) -> Ok(TFloat(0.0 - f)),
-            _ -> Err("template expr: unary '-' requires a number"),
-        }
-    } else {
-        epParsePostfix(ep)
+  epSkipWs(ep);
+  if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 33) {
+    ep.epPos <- @ep.epPos + 1;
+    let v = epParseUnary(ep)?;
+    Ok(TBool(!tIsTruthy(v)))
+  } else if (@ep.epPos < ep.epLen && strByteAt(ep.epSrc, @ep.epPos) == 45) {
+    ep.epPos <- @ep.epPos + 1;
+    let v = epParseUnary(ep)?;
+    match v {
+      TInt(n) -> Ok(TInt(0 - n)),
+      TFloat(f) -> Ok(TFloat(0.0 - f)),
+      _ -> Err("template expr: unary '-' requires a number"),
     }
+  } else {
+    epParsePostfix(ep)
+  }
 }
 
 def epParseMul(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseUnary(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (@ep.epPos >= ep.epLen) { break };
-        let b = strByteAt(ep.epSrc, @ep.epPos);
-        if (b == 42 || b == 47 || b == 37) {
-            ep.epPos <- @ep.epPos + 1;
-            let rhs = epParseUnary(ep)?;
-            lhs <- match (@lhs, rhs) {
-                (TInt(a), TInt(c)) ->
-                    if (b == 42) TInt(a * c)
-                    else if (b == 47) {
-                        if (c == 0) { failEval("template expr: division by zero")?; TInt(0) }
-                        else TInt(a / c)
-                    } else {
-                        if (c == 0) { failEval("template expr: modulo by zero")?; TInt(0) }
-                        else TInt(a % c)
-                    },
-                (TFloat(a), TFloat(c)) ->
-                    if (b == 42) TFloat(a * c) else TFloat(a / c),
-                (TInt(a), TFloat(c)) ->
-                    if (b == 42) TFloat(intToFloat(a) * c) else TFloat(intToFloat(a) / c),
-                (TFloat(a), TInt(c)) ->
-                    if (b == 42) TFloat(a * intToFloat(c)) else TFloat(a / intToFloat(c)),
-                _ -> { failEval("template expr: arithmetic operator requires numbers")?; TNull },
-            }
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseUnary(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (@ep.epPos >= ep.epLen) { break };
+    let b = strByteAt(ep.epSrc, @ep.epPos);
+    if (b == 42 || b == 47 || b == 37) {
+      ep.epPos <- @ep.epPos + 1;
+      let rhs = epParseUnary(ep)?;
+      lhs <- match (@lhs, rhs) {
+        (TInt(a), TInt(c)) ->
+          if (b == 42) TInt(a * c)
+          else if (b == 47) {
+            if (c == 0) { failEval("template expr: division by zero")?; TInt(0) }
+            else TInt(a / c)
+          } else {
+            if (c == 0) { failEval("template expr: modulo by zero")?; TInt(0) }
+            else TInt(a % c)
+          },
+        (TFloat(a), TFloat(c)) ->
+          if (b == 42) TFloat(a * c) else TFloat(a / c),
+        (TInt(a), TFloat(c)) ->
+          if (b == 42) TFloat(intToFloat(a) * c) else TFloat(intToFloat(a) / c),
+        (TFloat(a), TInt(c)) ->
+          if (b == 42) TFloat(a * intToFloat(c)) else TFloat(a / intToFloat(c)),
+        _ -> { failEval("template expr: arithmetic operator requires numbers")?; TNull },
+      }
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseAdd(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseMul(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (@ep.epPos >= ep.epLen) { break };
-        let b = strByteAt(ep.epSrc, @ep.epPos);
-        if (b == 43) {
-            ep.epPos <- @ep.epPos + 1;
-            let rhs = epParseMul(ep)?;
-            lhs <- match (@lhs, rhs) {
-                (TStr(a), _) -> TStr(a + tToString(rhs)),
-                (_, TStr(c)) -> TStr(tToString(@lhs) + c),
-                (TInt(a), TInt(c)) -> TInt(a + c),
-                (TFloat(a), TFloat(c)) -> TFloat(a + c),
-                (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) + c),
-                (TFloat(a), TInt(c)) -> TFloat(a + intToFloat(c)),
-                _ -> TStr(tToString(@lhs) + tToString(rhs)),
-            }
-        } else if (b == 45) {
-            ep.epPos <- @ep.epPos + 1;
-            let rhs = epParseMul(ep)?;
-            lhs <- match (@lhs, rhs) {
-                (TInt(a), TInt(c)) -> TInt(a - c),
-                (TFloat(a), TFloat(c)) -> TFloat(a - c),
-                (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) - c),
-                (TFloat(a), TInt(c)) -> TFloat(a - intToFloat(c)),
-                _ -> { failEval("template expr: '-' requires numbers")?; TNull },
-            }
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseMul(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (@ep.epPos >= ep.epLen) { break };
+    let b = strByteAt(ep.epSrc, @ep.epPos);
+    if (b == 43) {
+      ep.epPos <- @ep.epPos + 1;
+      let rhs = epParseMul(ep)?;
+      lhs <- match (@lhs, rhs) {
+        (TStr(a), _) -> TStr(a + tToString(rhs)),
+        (_, TStr(c)) -> TStr(tToString(@lhs) + c),
+        (TInt(a), TInt(c)) -> TInt(a + c),
+        (TFloat(a), TFloat(c)) -> TFloat(a + c),
+        (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) + c),
+        (TFloat(a), TInt(c)) -> TFloat(a + intToFloat(c)),
+        _ -> TStr(tToString(@lhs) + tToString(rhs)),
+      }
+    } else if (b == 45) {
+      ep.epPos <- @ep.epPos + 1;
+      let rhs = epParseMul(ep)?;
+      lhs <- match (@lhs, rhs) {
+        (TInt(a), TInt(c)) -> TInt(a - c),
+        (TFloat(a), TFloat(c)) -> TFloat(a - c),
+        (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) - c),
+        (TFloat(a), TInt(c)) -> TFloat(a - intToFloat(c)),
+        _ -> { failEval("template expr: '-' requires numbers")?; TNull },
+      }
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseCmp(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseAdd(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (epStartsWithOp(ep, "<=")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseAdd(ep)?;
-            lhs <- TBool(match (@lhs, rhs) {
-                (TInt(a), TInt(c)) -> a <= c,
-                (TFloat(a), TFloat(c)) -> a <= c,
-                (TInt(a), TFloat(c)) -> intToFloat(a) <= c,
-                (TFloat(a), TInt(c)) -> a <= intToFloat(c),
-                (TStr(a), TStr(c)) -> a <= c,
-                _ -> false,
-            })
-        } else if (epStartsWithOp(ep, ">=")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseAdd(ep)?;
-            lhs <- TBool(match (@lhs, rhs) {
-                (TInt(a), TInt(c)) -> a >= c,
-                (TFloat(a), TFloat(c)) -> a >= c,
-                (TInt(a), TFloat(c)) -> intToFloat(a) >= c,
-                (TFloat(a), TInt(c)) -> a >= intToFloat(c),
-                (TStr(a), TStr(c)) -> a >= c,
-                _ -> false,
-            })
-        } else if (epStartsWithOp(ep, "<")) {
-            ep.epPos <- @ep.epPos + 1;
-            let rhs = epParseAdd(ep)?;
-            lhs <- TBool(match (@lhs, rhs) {
-                (TInt(a), TInt(c)) -> a < c,
-                (TFloat(a), TFloat(c)) -> a < c,
-                (TInt(a), TFloat(c)) -> intToFloat(a) < c,
-                (TFloat(a), TInt(c)) -> a < intToFloat(c),
-                (TStr(a), TStr(c)) -> a < c,
-                _ -> false,
-            })
-        } else if (epStartsWithOp(ep, ">")) {
-            ep.epPos <- @ep.epPos + 1;
-            let rhs = epParseAdd(ep)?;
-            lhs <- TBool(match (@lhs, rhs) {
-                (TInt(a), TInt(c)) -> a > c,
-                (TFloat(a), TFloat(c)) -> a > c,
-                (TInt(a), TFloat(c)) -> intToFloat(a) > c,
-                (TFloat(a), TInt(c)) -> a > intToFloat(c),
-                (TStr(a), TStr(c)) -> a > c,
-                _ -> false,
-            })
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseAdd(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (epStartsWithOp(ep, "<=")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseAdd(ep)?;
+      lhs <- TBool(match (@lhs, rhs) {
+        (TInt(a), TInt(c)) -> a <= c,
+        (TFloat(a), TFloat(c)) -> a <= c,
+        (TInt(a), TFloat(c)) -> intToFloat(a) <= c,
+        (TFloat(a), TInt(c)) -> a <= intToFloat(c),
+        (TStr(a), TStr(c)) -> a <= c,
+        _ -> false,
+      })
+    } else if (epStartsWithOp(ep, ">=")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseAdd(ep)?;
+      lhs <- TBool(match (@lhs, rhs) {
+        (TInt(a), TInt(c)) -> a >= c,
+        (TFloat(a), TFloat(c)) -> a >= c,
+        (TInt(a), TFloat(c)) -> intToFloat(a) >= c,
+        (TFloat(a), TInt(c)) -> a >= intToFloat(c),
+        (TStr(a), TStr(c)) -> a >= c,
+        _ -> false,
+      })
+    } else if (epStartsWithOp(ep, "<")) {
+      ep.epPos <- @ep.epPos + 1;
+      let rhs = epParseAdd(ep)?;
+      lhs <- TBool(match (@lhs, rhs) {
+        (TInt(a), TInt(c)) -> a < c,
+        (TFloat(a), TFloat(c)) -> a < c,
+        (TInt(a), TFloat(c)) -> intToFloat(a) < c,
+        (TFloat(a), TInt(c)) -> a < intToFloat(c),
+        (TStr(a), TStr(c)) -> a < c,
+        _ -> false,
+      })
+    } else if (epStartsWithOp(ep, ">")) {
+      ep.epPos <- @ep.epPos + 1;
+      let rhs = epParseAdd(ep)?;
+      lhs <- TBool(match (@lhs, rhs) {
+        (TInt(a), TInt(c)) -> a > c,
+        (TFloat(a), TFloat(c)) -> a > c,
+        (TInt(a), TFloat(c)) -> intToFloat(a) > c,
+        (TFloat(a), TInt(c)) -> a > intToFloat(c),
+        (TStr(a), TStr(c)) -> a > c,
+        _ -> false,
+      })
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseEq(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseCmp(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (epStartsWithOp(ep, "==")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseCmp(ep)?;
-            lhs <- TBool(tEquals(@lhs, rhs))
-        } else if (epStartsWithOp(ep, "!=")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseCmp(ep)?;
-            lhs <- TBool(!tEquals(@lhs, rhs))
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseCmp(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (epStartsWithOp(ep, "==")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseCmp(ep)?;
+      lhs <- TBool(tEquals(@lhs, rhs))
+    } else if (epStartsWithOp(ep, "!=")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseCmp(ep)?;
+      lhs <- TBool(!tEquals(@lhs, rhs))
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseAnd(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseEq(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (epStartsWithOp(ep, "&&")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseEq(ep)?;
-            lhs <- TBool(tIsTruthy(@lhs) && tIsTruthy(rhs))
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseEq(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (epStartsWithOp(ep, "&&")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseEq(ep)?;
+      lhs <- TBool(tIsTruthy(@lhs) && tIsTruthy(rhs))
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseOr(ep: ExprParser): Result TmplVal String = {
-    let lhs = cell (epParseAnd(ep)?);
-    while (true) {
-        epSkipWs(ep);
-        if (epStartsWithOp(ep, "||")) {
-            ep.epPos <- @ep.epPos + 2;
-            let rhs = epParseAnd(ep)?;
-            lhs <- TBool(tIsTruthy(@lhs) || tIsTruthy(rhs))
-        } else {
-            break
-        }
-    };
-    Ok(@lhs)
+  let lhs = cell (epParseAnd(ep)?);
+  while (true) {
+    epSkipWs(ep);
+    if (epStartsWithOp(ep, "||")) {
+      ep.epPos <- @ep.epPos + 2;
+      let rhs = epParseAnd(ep)?;
+      lhs <- TBool(tIsTruthy(@lhs) || tIsTruthy(rhs))
+    } else {
+      break
+    }
+  };
+  Ok(@lhs)
 }
 
 def epParseCond(ep: ExprParser): Result TmplVal String = {
+  epSkipWs(ep);
+  if (epStartsWithKeyword(ep, "if")) {
+    ep.epPos <- @ep.epPos + 2;
     epSkipWs(ep);
-    if (epStartsWithKeyword(ep, "if")) {
-        ep.epPos <- @ep.epPos + 2;
-        epSkipWs(ep);
-        let condVal = epParseOr(ep)?;
-        let thenVal = epParseCond(ep)?;
-        epSkipWs(ep);
-        if (!epStartsWithKeyword(ep, "else")) {
-            Err("template expr: expected 'else' in conditional expression '" + ep.epSrc + "'")
-        } else {
-            ep.epPos <- @ep.epPos + 4;
-            let elseVal = epParseCond(ep)?;
-            if (tIsTruthy(condVal)) Ok(thenVal) else Ok(elseVal)
-        }
+    let condVal = epParseOr(ep)?;
+    let thenVal = epParseCond(ep)?;
+    epSkipWs(ep);
+    if (!epStartsWithKeyword(ep, "else")) {
+      Err("template expr: expected 'else' in conditional expression '" + ep.epSrc + "'")
     } else {
-        epParseOr(ep)
+      ep.epPos <- @ep.epPos + 4;
+      let elseVal = epParseCond(ep)?;
+      if (tIsTruthy(condVal)) Ok(thenVal) else Ok(elseVal)
     }
+  } else {
+    epParseOr(ep)
+  }
 }
 
 def evalExpr(expr: String, env: List (String, TmplVal)): Result TmplVal String = {
-    let ep = ExprParser {
-        epSrc: expr,
-        epLen: strLen(expr),
-        epPos: cell 0,
-        epEnv: env,
-    };
-    let v = epParseCond(ep)?;
-    epSkipWs(ep);
-    if (@ep.epPos < ep.epLen) {
-        Err("template expr: unexpected trailing tokens in '" + expr + "' at offset " + intToStr(@ep.epPos))
-    } else {
-        Ok(v)
-    }
+  let ep = ExprParser {
+    epSrc: expr,
+    epLen: strLen(expr),
+    epPos: cell 0,
+    epEnv: env,
+  };
+  let v = epParseCond(ep)?;
+  epSkipWs(ep);
+  if (@ep.epPos < ep.epLen) {
+    Err("template expr: unexpected trailing tokens in '" + expr + "' at offset " + intToStr(@ep.epPos))
+  } else {
+    Ok(v)
+  }
 }
 
 // ============================================================================
@@ -842,331 +842,331 @@ def evalExpr(expr: String, env: List (String, TmplVal)): Result TmplVal String =
 // ============================================================================
 
 def envFromCtx(ctx: TmplVal): List (String, TmplVal) = match ctx {
-    TObj(fields) -> Cons(("this", ctx), fields),
-    _ -> [("this", ctx)],
+  TObj(fields) -> Cons(("this", ctx), fields),
+  _ -> [("this", ctx)],
 }
 
 def evalTextPartsToString(parts: List TextPart, env: List (String, TmplVal)): Result String String = {
-    let out = bytesWithCap(64);
-    for pt in parts {
-        match pt {
-            TpLit(s) -> bytesPushStr(out, s),
-            TpExpr(e) -> {
-                let v = evalExpr(e, env)?;
-                bytesPushStr(out, tToString(v))
-            },
-            TpRawExpr(e) -> {
-                let v = evalExpr(e, env)?;
-                bytesPushStr(out, tToString(v))
-            },
-        }
-    };
-    Ok(bytesToString(out))
+  let out = bytesWithCap(64);
+  for pt in parts {
+    match pt {
+      TpLit(s) -> bytesPushStr(out, s),
+      TpExpr(e) -> {
+        let v = evalExpr(e, env)?;
+        bytesPushStr(out, tToString(v))
+      },
+      TpRawExpr(e) -> {
+        let v = evalExpr(e, env)?;
+        bytesPushStr(out, tToString(v))
+      },
+    }
+  };
+  Ok(bytesToString(out))
 }
 
 def evalTextPartsToNode(parts: List TextPart, env: List (String, TmplVal)): Result Node String = match parts {
-    Nil -> Ok(Empty),
-    Cons(TpLit(s), Nil) -> Ok(Text(s)),
-    Cons(TpExpr(e), Nil) -> {
-        let v = evalExpr(e, env)?;
-        Ok(Text(tToString(v)))
-    },
-    Cons(TpRawExpr(e), Nil) -> {
-        let v = evalExpr(e, env)?;
-        Ok(RawHtml(tToString(v)))
-    },
-    _ -> {
-        let nodesRev: Cell (List Node) = cell Nil;
-        for pt in parts {
-            match pt {
-                TpLit(s) -> nodesRev <- Cons(Text(s), @nodesRev),
-                TpExpr(e) -> {
-                    let v = evalExpr(e, env)?;
-                    nodesRev <- Cons(Text(tToString(v)), @nodesRev)
-                },
-                TpRawExpr(e) -> {
-                    let v = evalExpr(e, env)?;
-                    nodesRev <- Cons(RawHtml(tToString(v)), @nodesRev)
-                },
-            }
-        };
-        Ok(Fragment(listRev(@nodesRev)))
-    },
+  Nil -> Ok(Empty),
+  Cons(TpLit(s), Nil) -> Ok(Text(s)),
+  Cons(TpExpr(e), Nil) -> {
+    let v = evalExpr(e, env)?;
+    Ok(Text(tToString(v)))
+  },
+  Cons(TpRawExpr(e), Nil) -> {
+    let v = evalExpr(e, env)?;
+    Ok(RawHtml(tToString(v)))
+  },
+  _ -> {
+    let nodesRev: Cell (List Node) = cell Nil;
+    for pt in parts {
+      match pt {
+        TpLit(s) -> nodesRev <- Cons(Text(s), @nodesRev),
+        TpExpr(e) -> {
+          let v = evalExpr(e, env)?;
+          nodesRev <- Cons(Text(tToString(v)), @nodesRev)
+        },
+        TpRawExpr(e) -> {
+          let v = evalExpr(e, env)?;
+          nodesRev <- Cons(RawHtml(tToString(v)), @nodesRev)
+        },
+      }
+    };
+    Ok(Fragment(listRev(@nodesRev)))
+  },
 }
 
 def evalAttrs(
-    idOpt: Option String,
-    staticClasses: List String,
-    attrs: List TplAttr,
-    env: List (String, TmplVal)
+  idOpt: Option String,
+  staticClasses: List String,
+  attrs: List TplAttr,
+  env: List (String, TmplVal)
 ): Result (List Attr) String = {
-    let outRev: Cell (List Attr) = cell Nil;
-    match idOpt {
-        Some(idv) -> outRev <- Cons(id(idv), @outRev),
-        None -> (),
-    };
+  let outRev: Cell (List Attr) = cell Nil;
+  match idOpt {
+    Some(idv) -> outRev <- Cons(id(idv), @outRev),
+    None -> (),
+  };
 
-    let classPartsRev: Cell (List (String, Bool)) = cell Nil;
-    let baseStatic = strJoin(staticClasses, " ");
-    if (strLen(baseStatic) > 0) {
-        classPartsRev <- Cons((baseStatic, true), @classPartsRev)
-    };
-    let otherRev: Cell (List Attr) = cell Nil;
+  let classPartsRev: Cell (List (String, Bool)) = cell Nil;
+  let baseStatic = strJoin(staticClasses, " ");
+  if (strLen(baseStatic) > 0) {
+    classPartsRev <- Cons((baseStatic, true), @classPartsRev)
+  };
+  let otherRev: Cell (List Attr) = cell Nil;
 
-    for a in attrs {
-        match a {
-            TaCondClass(cn, condExpr) -> {
-                let cv = evalExpr(condExpr, env)?;
-                classPartsRev <- Cons((cn, tIsTruthy(cv)), @classPartsRev)
-            },
-            TaLit("class", v) ->
-                if (strLen(v) > 0) { classPartsRev <- Cons((v, true), @classPartsRev) },
-            TaInterp("class", pts) -> {
-                let s = evalTextPartsToString(pts, env)?;
-                if (strLen(s) > 0) { classPartsRev <- Cons((s, true), @classPartsRev) }
-            },
-            TaExpr("class", e) -> {
-                let s = tToString(evalExpr(e, env)?);
-                if (strLen(s) > 0) { classPartsRev <- Cons((s, true), @classPartsRev) }
-            },
-            TaLit(k, v) -> otherRev <- Cons(AttrKv(k, v), @otherRev),
-            TaInterp(k, pts) -> {
-                let s = evalTextPartsToString(pts, env)?;
-                otherRev <- Cons(AttrKv(k, s), @otherRev)
-            },
-            TaExpr(k, e) -> {
-                let v = evalExpr(e, env)?;
-                match v {
-                    TNull -> otherRev <- Cons(AttrNone, @otherRev),
-                    _ -> otherRev <- Cons(AttrKv(k, tToString(v)), @otherRev),
-                }
-            },
-            TaBool(k, e) -> {
-                let v = evalExpr(e, env)?;
-                otherRev <- Cons(AttrBool(k, tIsTruthy(v)), @otherRev)
-            },
-            TaEvent(_, _) -> (),
-            TaKey(_) -> (),
+  for a in attrs {
+    match a {
+      TaCondClass(cn, condExpr) -> {
+        let cv = evalExpr(condExpr, env)?;
+        classPartsRev <- Cons((cn, tIsTruthy(cv)), @classPartsRev)
+      },
+      TaLit("class", v) ->
+        if (strLen(v) > 0) { classPartsRev <- Cons((v, true), @classPartsRev) },
+      TaInterp("class", pts) -> {
+        let s = evalTextPartsToString(pts, env)?;
+        if (strLen(s) > 0) { classPartsRev <- Cons((s, true), @classPartsRev) }
+      },
+      TaExpr("class", e) -> {
+        let s = tToString(evalExpr(e, env)?);
+        if (strLen(s) > 0) { classPartsRev <- Cons((s, true), @classPartsRev) }
+      },
+      TaLit(k, v) -> otherRev <- Cons(AttrKv(k, v), @otherRev),
+      TaInterp(k, pts) -> {
+        let s = evalTextPartsToString(pts, env)?;
+        otherRev <- Cons(AttrKv(k, s), @otherRev)
+      },
+      TaExpr(k, e) -> {
+        let v = evalExpr(e, env)?;
+        match v {
+          TNull -> otherRev <- Cons(AttrNone, @otherRev),
+          _ -> otherRev <- Cons(AttrKv(k, tToString(v)), @otherRev),
         }
-    };
+      },
+      TaBool(k, e) -> {
+        let v = evalExpr(e, env)?;
+        otherRev <- Cons(AttrBool(k, tIsTruthy(v)), @otherRev)
+      },
+      TaEvent(_, _) -> (),
+      TaKey(_) -> (),
+    }
+  };
 
-    let classParts = listRev(@classPartsRev);
-    match classParts {
-        Nil -> (),
-        Cons((onlyCls, true), Nil) -> outRev <- Cons(cls(onlyCls), @outRev),
-        _ -> outRev <- Cons(classes(classParts), @outRev),
-    };
-    for oa in listRev(@otherRev) {
-        outRev <- Cons(oa, @outRev)
-    };
-    Ok(listRev(@outRev))
+  let classParts = listRev(@classPartsRev);
+  match classParts {
+    Nil -> (),
+    Cons((onlyCls, true), Nil) -> outRev <- Cons(cls(onlyCls), @outRev),
+    _ -> outRev <- Cons(classes(classParts), @outRev),
+  };
+  for oa in listRev(@otherRev) {
+    outRev <- Cons(oa, @outRev)
+  };
+  Ok(listRev(@outRev))
 }
 
 def parseTuplePat(pat: String): Option (String, String) = {
-    let t = strTrim(pat);
-    let n = strLen(t);
-    if (n >= 5 && strByteAt(t, 0) == 40 && strByteAt(t, n - 1) == 41) {
-        let inner = strSlice(t, 1, n - 1);
-        let inLen = strLen(inner);
-        let comma = cell (-1);
-        let i = cell 0;
-        while (@i < inLen) {
-            if (strByteAt(inner, @i) == 44) {
-                comma <- @i;
-                break
-            };
-            i <- @i + 1
-        };
-        if (@comma > 0) {
-            Some((strTrim(strSlice(inner, 0, @comma)), strTrim(strSlice(inner, @comma + 1, inLen))))
-        } else None
+  let t = strTrim(pat);
+  let n = strLen(t);
+  if (n >= 5 && strByteAt(t, 0) == 40 && strByteAt(t, n - 1) == 41) {
+    let inner = strSlice(t, 1, n - 1);
+    let inLen = strLen(inner);
+    let comma = cell (-1);
+    let i = cell 0;
+    while (@i < inLen) {
+      if (strByteAt(inner, @i) == 44) {
+        comma <- @i;
+        break
+      };
+      i <- @i + 1
+    };
+    if (@comma > 0) {
+      Some((strTrim(strSlice(inner, 0, @comma)), strTrim(strSlice(inner, @comma + 1, inLen))))
     } else None
+  } else None
 }
 
 def matchPatternVal(patRaw: String, scrut: TmplVal, env: List (String, TmplVal)): Result (Option (List (String, TmplVal))) String = {
-    let pat = strTrim(patRaw);
-    if (pat == "_") {
-        Ok(Some(env))
-    } else if (pat == "null") {
-        match scrut { TNull -> Ok(Some(env)), _ -> Ok(None) }
-    } else if (pat == "true") {
-        match scrut { TBool(true) -> Ok(Some(env)), _ -> Ok(None) }
-    } else if (pat == "false") {
-        match scrut { TBool(false) -> Ok(Some(env)), _ -> Ok(None) }
-    } else if (strLen(pat) > 0 && (strByteAt(pat, 0) == 34 || strByteAt(pat, 0) == 39 || isDigitByte(strByteAt(pat, 0)) || strByteAt(pat, 0) == 45)) {
-        let litVal = evalExpr(pat, env)?;
-        if (tEquals(scrut, litVal)) Ok(Some(env)) else Ok(None)
-    } else {
-        // Variable binding pattern
-        Ok(Some(Cons((pat, scrut), env)))
-    }
+  let pat = strTrim(patRaw);
+  if (pat == "_") {
+    Ok(Some(env))
+  } else if (pat == "null") {
+    match scrut { TNull -> Ok(Some(env)), _ -> Ok(None) }
+  } else if (pat == "true") {
+    match scrut { TBool(true) -> Ok(Some(env)), _ -> Ok(None) }
+  } else if (pat == "false") {
+    match scrut { TBool(false) -> Ok(Some(env)), _ -> Ok(None) }
+  } else if (strLen(pat) > 0 && (strByteAt(pat, 0) == 34 || strByteAt(pat, 0) == 39 || isDigitByte(strByteAt(pat, 0)) || strByteAt(pat, 0) == 45)) {
+    let litVal = evalExpr(pat, env)?;
+    if (tEquals(scrut, litVal)) Ok(Some(env)) else Ok(None)
+  } else {
+    // Variable binding pattern
+    Ok(Some(Cons((pat, scrut), env)))
+  }
 }
 
 def evalStmt(
-    stmt: TplStmt,
-    env: List (String, TmplVal),
-    partials: Map String String,
-    depth: Int
+  stmt: TplStmt,
+  env: List (String, TmplVal),
+  partials: Map String String,
+  depth: Int
 ): Result Node String = match stmt {
-    TsDoctype(kind) -> Ok(RawHtml("<!DOCTYPE " + kind + ">\n")),
-    TsText(parts) -> evalTextPartsToNode(parts, env),
-    TsExprText(e) -> {
-        let v = evalExpr(e, env)?;
-        Ok(Text(tToString(v)))
-    },
-    TsRawExpr(e) -> {
-        let v = evalExpr(e, env)?;
-        Ok(RawHtml(tToString(v)))
-    },
-    TsRawLit(s) -> Ok(RawHtml(s)),
-    TsLet { tlPat: _, tlVal: _ } -> Ok(Empty),
-    TsRender(e) -> {
-        let v = evalExpr(e, env)?;
-        Ok(Text(tToString(v)))
-    },
-    TsInclude { incName, incArgs, incLine } -> {
-        if (depth >= 32) {
-            Err("template include depth exceeded 32 at line " + intToStr(incLine) + " ('" + incName + "')")
-        } else {
-            match mapGet(partials, incName) {
-                None -> Err("template partial '" + incName + "' not found at line " + intToStr(incLine)),
-                Some(partialSrc) -> {
-                    let childEnv = cell env;
-                    for (ak, avExpr) in incArgs {
-                        let av = evalExpr(avExpr, env)?;
-                        childEnv <- Cons((ak, av), @childEnv)
-                    };
-                    let pStmts = parseStandaloneTemplate(partialSrc, incName + ".shtm")?;
-                    evalStmtList(pStmts, @childEnv, partials, depth + 1)
-                },
+  TsDoctype(kind) -> Ok(RawHtml("<!DOCTYPE " + kind + ">\n")),
+  TsText(parts) -> evalTextPartsToNode(parts, env),
+  TsExprText(e) -> {
+    let v = evalExpr(e, env)?;
+    Ok(Text(tToString(v)))
+  },
+  TsRawExpr(e) -> {
+    let v = evalExpr(e, env)?;
+    Ok(RawHtml(tToString(v)))
+  },
+  TsRawLit(s) -> Ok(RawHtml(s)),
+  TsLet { tlPat: _, tlVal: _ } -> Ok(Empty),
+  TsRender(e) -> {
+    let v = evalExpr(e, env)?;
+    Ok(Text(tToString(v)))
+  },
+  TsInclude { incName, incArgs, incLine } -> {
+    if (depth >= 32) {
+      Err("template include depth exceeded 32 at line " + intToStr(incLine) + " ('" + incName + "')")
+    } else {
+      match mapGet(partials, incName) {
+        None -> Err("template partial '" + incName + "' not found at line " + intToStr(incLine)),
+        Some(partialSrc) -> {
+          let childEnv = cell env;
+          for (ak, avExpr) in incArgs {
+            let av = evalExpr(avExpr, env)?;
+            childEnv <- Cons((ak, av), @childEnv)
+          };
+          let pStmts = parseStandaloneTemplate(partialSrc, incName + ".shtm")?;
+          evalStmtList(pStmts, @childEnv, partials, depth + 1)
+        },
+      }
+    }
+  },
+  TsElem { teTag, teVoid, teId, teStaticClasses, teAttrs, teChildren } -> {
+    let attrs = evalAttrs(teId, teStaticClasses, teAttrs, env)?;
+    if (teVoid) {
+      Ok(VoidElem { tag: teTag, attrs: attrs })
+    } else {
+      let childNode = evalStmtList(teChildren, env, partials, depth)?;
+      let kids = match childNode {
+        Empty -> Nil,
+        Fragment(cs) -> cs,
+        single -> [single],
+      };
+      Ok(Elem { tag: teTag, attrs: attrs, children: kids })
+    }
+  },
+  TsIf { tiCond, tiThen, tiElse } -> {
+    let cv = evalExpr(tiCond, env)?;
+    if (tIsTruthy(cv)) {
+      evalStmtList(tiThen, env, partials, depth)
+    } else {
+      let result: Cell (Option Node) = cell None;
+      for eb in tiElse {
+        match eb {
+          EbElseIf(ec, body) -> {
+            let ev = evalExpr(ec, env)?;
+            if (tIsTruthy(ev)) {
+              let n = evalStmtList(body, env, partials, depth)?;
+              result <- Some(n);
+              break
             }
+          },
+          EbElse(body) -> {
+            let n = evalStmtList(body, env, partials, depth)?;
+            result <- Some(n);
+            break
+          },
         }
-    },
-    TsElem { teTag, teVoid, teId, teStaticClasses, teAttrs, teChildren } -> {
-        let attrs = evalAttrs(teId, teStaticClasses, teAttrs, env)?;
-        if (teVoid) {
-            Ok(VoidElem { tag: teTag, attrs: attrs })
-        } else {
-            let childNode = evalStmtList(teChildren, env, partials, depth)?;
-            let kids = match childNode {
-                Empty -> Nil,
-                Fragment(cs) -> cs,
-                single -> [single],
-            };
-            Ok(Elem { tag: teTag, attrs: attrs, children: kids })
-        }
-    },
-    TsIf { tiCond, tiThen, tiElse } -> {
-        let cv = evalExpr(tiCond, env)?;
-        if (tIsTruthy(cv)) {
-            evalStmtList(tiThen, env, partials, depth)
-        } else {
-            let result: Cell (Option Node) = cell None;
-            for eb in tiElse {
-                match eb {
-                    EbElseIf(ec, body) -> {
-                        let ev = evalExpr(ec, env)?;
-                        if (tIsTruthy(ev)) {
-                            let n = evalStmtList(body, env, partials, depth)?;
-                            result <- Some(n);
-                            break
-                        }
-                    },
-                    EbElse(body) -> {
-                        let n = evalStmtList(body, env, partials, depth)?;
-                        result <- Some(n);
-                        break
-                    },
-                }
-            };
-            match @result {
-                Some(n) -> Ok(n),
-                None -> Ok(Empty),
-            }
-        }
-    },
-    TsFor { tfPat, tfIter, tfBody } -> {
-        let iterVal = evalExpr(tfIter, env)?;
-        match iterVal {
-            TNull -> Ok(Empty),
-            TList(items) -> {
-                let total = len(items);
-                let idx = cell 0;
-                let nodesRev: Cell (List Node) = cell Nil;
-                let tuplePat = parseTuplePat(tfPat);
-                for item in items {
-                    let i = @idx;
-                    let loopObj = TObj([
-                        ("index", TInt(i)),
-                        ("index1", TInt(i + 1)),
-                        ("first", TBool(i == 0)),
-                        ("last", TBool(i + 1 == total)),
-                        ("length", TInt(total)),
-                    ]);
-                    let itemEnv = match tuplePat {
-                        Some((iName, vName)) ->
-                            Cons((vName, item), Cons((iName, TInt(i)), Cons(("loop", loopObj), env))),
-                        None ->
-                            Cons((tfPat, item), Cons(("loop", loopObj), env)),
-                    };
-                    let n = evalStmtList(tfBody, itemEnv, partials, depth)?;
-                    nodesRev <- Cons(n, @nodesRev);
-                    idx <- i + 1
-                };
-                Ok(Fragment(listRev(@nodesRev)))
-            },
-            _ -> Err("template @for expects a list expression, got '" + tfIter + "'"),
-        }
-    },
-    TsMatch { tmScrut, tmArms } -> {
-        let sv = evalExpr(tmScrut, env)?;
-        let matched: Cell (Option Node) = cell None;
-        for arm in tmArms {
-            let envOpt = matchPatternVal(arm.maPattern, sv, env)?;
-            match envOpt {
-                Some(armEnv) -> {
-                    let n = evalStmtList(arm.maBody, armEnv, partials, depth)?;
-                    matched <- Some(n);
-                    break
-                },
-                None -> (),
-            }
+      };
+      match @result {
+        Some(n) -> Ok(n),
+        None -> Ok(Empty),
+      }
+    }
+  },
+  TsFor { tfPat, tfIter, tfBody } -> {
+    let iterVal = evalExpr(tfIter, env)?;
+    match iterVal {
+      TNull -> Ok(Empty),
+      TList(items) -> {
+        let total = len(items);
+        let idx = cell 0;
+        let nodesRev: Cell (List Node) = cell Nil;
+        let tuplePat = parseTuplePat(tfPat);
+        for item in items {
+          let i = @idx;
+          let loopObj = TObj([
+            ("index", TInt(i)),
+            ("index1", TInt(i + 1)),
+            ("first", TBool(i == 0)),
+            ("last", TBool(i + 1 == total)),
+            ("length", TInt(total)),
+          ]);
+          let itemEnv = match tuplePat {
+            Some((iName, vName)) ->
+              Cons((vName, item), Cons((iName, TInt(i)), Cons(("loop", loopObj), env))),
+            None ->
+              Cons((tfPat, item), Cons(("loop", loopObj), env)),
+          };
+          let n = evalStmtList(tfBody, itemEnv, partials, depth)?;
+          nodesRev <- Cons(n, @nodesRev);
+          idx <- i + 1
         };
-        match @matched {
-            Some(n) -> Ok(n),
-            None -> Ok(Empty),
-        }
-    },
+        Ok(Fragment(listRev(@nodesRev)))
+      },
+      _ -> Err("template @for expects a list expression, got '" + tfIter + "'"),
+    }
+  },
+  TsMatch { tmScrut, tmArms } -> {
+    let sv = evalExpr(tmScrut, env)?;
+    let matched: Cell (Option Node) = cell None;
+    for arm in tmArms {
+      let envOpt = matchPatternVal(arm.maPattern, sv, env)?;
+      match envOpt {
+        Some(armEnv) -> {
+          let n = evalStmtList(arm.maBody, armEnv, partials, depth)?;
+          matched <- Some(n);
+          break
+        },
+        None -> (),
+      }
+    };
+    match @matched {
+      Some(n) -> Ok(n),
+      None -> Ok(Empty),
+    }
+  },
 }
 
 def evalStmtList(
-    stmts: List TplStmt,
-    env: List (String, TmplVal),
-    partials: Map String String,
-    depth: Int
+  stmts: List TplStmt,
+  env: List (String, TmplVal),
+  partials: Map String String,
+  depth: Int
 ): Result Node String = {
-    let curEnv = cell env;
-    let nodesRev: Cell (List Node) = cell Nil;
-    for st in stmts {
-        match st {
-            TsLet { tlPat, tlVal } -> {
-                let v = evalExpr(tlVal, @curEnv)?;
-                curEnv <- Cons((tlPat, v), @curEnv)
-            },
-            _ -> {
-                let n = evalStmt(st, @curEnv, partials, depth)?;
-                match n {
-                    Empty -> (),
-                    _ -> nodesRev <- Cons(n, @nodesRev),
-                }
-            },
+  let curEnv = cell env;
+  let nodesRev: Cell (List Node) = cell Nil;
+  for st in stmts {
+    match st {
+      TsLet { tlPat, tlVal } -> {
+        let v = evalExpr(tlVal, @curEnv)?;
+        curEnv <- Cons((tlPat, v), @curEnv)
+      },
+      _ -> {
+        let n = evalStmt(st, @curEnv, partials, depth)?;
+        match n {
+          Empty -> (),
+          _ -> nodesRev <- Cons(n, @nodesRev),
         }
-    };
-    match listRev(@nodesRev) {
-        Nil -> Ok(Empty),
-        Cons(only, Nil) -> Ok(only),
-        many -> Ok(Fragment(many)),
+      },
     }
+  };
+  match listRev(@nodesRev) {
+    Nil -> Ok(Empty),
+    Cons(only, Nil) -> Ok(only),
+    many -> Ok(Fragment(many)),
+  }
 }
 
 // ============================================================================
@@ -1176,29 +1176,29 @@ def evalStmtList(
 /// Evaluate a Jade-style `.shtm` template with injected `ctx` and named `partials`
 /// into a composable `html.core.Node` tree.
 pub def renderTemplateNodeWithPartials(
-    src: String,
-    ctx: TmplVal,
-    partials: Map String String
+  src: String,
+  ctx: TmplVal,
+  partials: Map String String
 ): Result Node String = {
-    let stmts = parseStandaloneTemplate(src, "<template>.shtm")?;
-    evalStmtList(stmts, envFromCtx(ctx), partials, 0)
+  let stmts = parseStandaloneTemplate(src, "<template>.shtm")?;
+  evalStmtList(stmts, envFromCtx(ctx), partials, 0)
 }
 
 /// Evaluate a Jade-style `.shtm` template with injected `ctx` and named `partials`
 /// directly into an HTML `String` (auto-escaping all text & attribute values).
 pub def renderTemplateWithPartials(
-    src: String,
-    ctx: TmplVal,
-    partials: Map String String
+  src: String,
+  ctx: TmplVal,
+  partials: Map String String
 ): Result String String = {
-    let node = renderTemplateNodeWithPartials(src, ctx, partials)?;
-    Ok(renderHtml(node))
+  let node = renderTemplateNodeWithPartials(src, ctx, partials)?;
+  Ok(renderHtml(node))
 }
 
 /// Evaluate a Jade-style `.shtm` template with injected `ctx` into a `Node` tree.
 pub def renderTemplateNode(src: String, ctx: TmplVal): Result Node String =
-    renderTemplateNodeWithPartials(src, ctx, mapNew())
+  renderTemplateNodeWithPartials(src, ctx, mapNew())
 
 /// Evaluate a Jade-style `.shtm` template with injected `ctx` directly into an HTML `String`.
 pub def renderTemplate(src: String, ctx: TmplVal): Result String String =
-    renderTemplateWithPartials(src, ctx, mapNew())
+  renderTemplateWithPartials(src, ctx, mapNew())
