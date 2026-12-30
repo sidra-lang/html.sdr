@@ -7,7 +7,8 @@
 /// step. Zero external dependencies; runs on `native`, `js`, and `wasm-gc`.
 
 use std.bytes.{Bytes, bytesWithCap, bytesPushByte, bytesPushStr, bytesToString}
-use std.list.{listRev, listLen, listIsEmpty}
+use std.list.listRev
+use std.control.{len, isEmpty}
 use std.map.{Map, mapNew, mapGet}
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
@@ -91,8 +92,8 @@ pub def tIsTruthy(v: TmplVal): Bool = match v {
     TStr(s) -> strLen(s) > 0,
     TInt(n) -> n != 0,
     TFloat(f) -> f != 0.0,
-    TList(xs) -> !listIsEmpty(xs),
-    TObj(fs) -> !listIsEmpty(fs),
+    TList(xs) -> !isEmpty(xs),
+    TObj(fs) -> !isEmpty(fs),
 }
 
 def tEquals(a: TmplVal, b: TmplVal): Bool = match (a, b) {
@@ -539,8 +540,8 @@ def epParseAtom(ep: ExprParser): Result TmplVal String = {
                     if (ident == "len") {
                         match arg {
                             TStr(s) -> Ok(TInt(strLen(s))),
-                            TList(xs) -> Ok(TInt(listLen(xs))),
-                            TObj(fs) -> Ok(TInt(listLen(fs))),
+                            TList(xs) -> Ok(TInt(len(xs))),
+                            TObj(fs) -> Ok(TInt(len(fs))),
                             _ -> Ok(TInt(0)),
                         }
                     } else if (ident == "str" || ident == "intToStr") {
@@ -584,7 +585,7 @@ def epParsePostfix(ep: ExprParser): Result TmplVal String = {
                     Some(fv) -> fv,
                     None -> TNull,
                 },
-                TList(xs) if (field == "length") -> TInt(listLen(xs)),
+                TList(xs) if (field == "length") -> TInt(len(xs)),
                 TStr(s) if (field == "length") -> TInt(strLen(s)),
                 _ -> TNull,
             }
@@ -1089,7 +1090,7 @@ def evalStmt(
         match iterVal {
             TNull -> Ok(Empty),
             TList(items) -> {
-                let total = listLen(items);
+                let total = len(items);
                 let idx = cell 0;
                 let nodesRev: Cell (List Node) = cell Nil;
                 let tuplePat = parseTuplePat(tfPat);
