@@ -145,16 +145,16 @@ data JsonParser {
 
 def failEval(msg: String): Result Void String = Err(msg)
 
-def jpSkipWs(jp: JsonParser): Void = {
-  while (@jp.jpPos < jp.jpLen) {
-    let b = strByteAt(jp.jpSrc, @jp.jpPos);
-    if (b == 32 || b == 9 || b == 10 || b == 13) {
-      jp.jpPos <- @jp.jpPos + 1
-    } else {
-      break
-    }
+def jpSkipWs(jp: JsonParser): Void =
+  for () {
+    if (@jp.jpPos < jp.jpLen) {
+      let b = strByteAt(jp.jpSrc, @jp.jpPos);
+      if (b == 32 || b == 9 || b == 10 || b == 13) {
+        jp.jpPos <- @jp.jpPos + 1;
+        continue()
+      } else ()
+    } else ()
   }
-}
 
 def hexVal(b: Int): Int =
   if (b >= 48 && b <= 57) b - 48
@@ -204,51 +204,54 @@ def jpParseString(jp: JsonParser): Result String String = {
   };
   jp.jpPos <- @jp.jpPos + 1;
   let out = bytesWithCap(32);
-  let closed = cell false;
-  while (@jp.jpPos < jp.jpLen) {
-    let p = @jp.jpPos;
-    let b = strByteAt(jp.jpSrc, p);
-    if (b == 34) {
-      jp.jpPos <- p + 1;
-      closed <- true;
-      break
-    } else if (b == 92) {
-      if (p + 1 >= jp.jpLen) {
-        failEval("json: unterminated escape sequence")?
-      };
-      let esc = strByteAt(jp.jpSrc, p + 1);
-      jp.jpPos <- p + 2;
-      if (esc == 34) { bytesPushByte(out, 34) }
-      else if (esc == 92) { bytesPushByte(out, 92) }
-      else if (esc == 47) { bytesPushByte(out, 47) }
-      else if (esc == 98) { bytesPushByte(out, 8) }
-      else if (esc == 102) { bytesPushByte(out, 12) }
-      else if (esc == 110) { bytesPushByte(out, 10) }
-      else if (esc == 114) { bytesPushByte(out, 13) }
-      else if (esc == 116) { bytesPushByte(out, 9) }
-      else if (esc == 117) {
-        let u1 = jpParseHex4(jp)?;
-        if (u1 >= 0xD800 && u1 <= 0xDBFF
-          && @jp.jpPos + 2 <= jp.jpLen
-          && strByteAt(jp.jpSrc, @jp.jpPos) == 92
-          && strByteAt(jp.jpSrc, @jp.jpPos + 1) == 117) {
-          jp.jpPos <- @jp.jpPos + 2;
-          let u2 = jpParseHex4(jp)?;
-          let cp = 0x10000 + ((u1 - 0xD800) << 10) + (u2 - 0xDC00);
-          pushUtf8CodePoint(out, cp)
+  for () {
+    if (@jp.jpPos < jp.jpLen) {
+      let p = @jp.jpPos;
+      let b = strByteAt(jp.jpSrc, p);
+      if (b == 34) {
+        jp.jpPos <- p + 1;
+        Ok(bytesToString(out))
+      } else if (b == 92) {
+        if (p + 1 >= jp.jpLen) {
+          Err("json: unterminated escape sequence")
         } else {
-          pushUtf8CodePoint(out, u1)
+          let esc = strByteAt(jp.jpSrc, p + 1);
+          jp.jpPos <- p + 2;
+          if (esc == 34) { bytesPushByte(out, 34); continue() }
+          else if (esc == 92) { bytesPushByte(out, 92); continue() }
+          else if (esc == 47) { bytesPushByte(out, 47); continue() }
+          else if (esc == 98) { bytesPushByte(out, 8); continue() }
+          else if (esc == 102) { bytesPushByte(out, 12); continue() }
+          else if (esc == 110) { bytesPushByte(out, 10); continue() }
+          else if (esc == 114) { bytesPushByte(out, 13); continue() }
+          else if (esc == 116) { bytesPushByte(out, 9); continue() }
+          else if (esc == 117) {
+            let u1 = jpParseHex4(jp)?;
+            if (u1 >= 0xD800 && u1 <= 0xDBFF
+              && @jp.jpPos + 2 <= jp.jpLen
+              && strByteAt(jp.jpSrc, @jp.jpPos) == 92
+              && strByteAt(jp.jpSrc, @jp.jpPos + 1) == 117) {
+              jp.jpPos <- @jp.jpPos + 2;
+              let u2 = jpParseHex4(jp)?;
+              let cp = 0x10000 + ((u1 - 0xD800) << 10) + (u2 - 0xDC00);
+              pushUtf8CodePoint(out, cp)
+            } else {
+              pushUtf8CodePoint(out, u1)
+            };
+            continue()
+          } else {
+            Err("json: invalid escape sequence at byte " + intToStr(p))
+          }
         }
       } else {
-        failEval("json: invalid escape sequence at byte " + intToStr(p))?
+        bytesPushByte(out, b);
+        jp.jpPos <- p + 1;
+        continue()
       }
     } else {
-      bytesPushByte(out, b);
-      jp.jpPos <- p + 1
+      Err("json: unterminated string literal")
     }
-  };
-  if (!@closed) Err("json: unterminated string literal")
-  else Ok(bytesToString(out))
+  }
 }
 
 def jpParseNumber(jp: JsonParser): Result TmplVal String = {
@@ -257,14 +260,20 @@ def jpParseNumber(jp: JsonParser): Result TmplVal String = {
   if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 45) {
     jp.jpPos <- @jp.jpPos + 1
   };
-  while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-    jp.jpPos <- @jp.jpPos + 1
+  for () {
+    if (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+      jp.jpPos <- @jp.jpPos + 1;
+      continue()
+    } else ()
   };
   if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 46) {
     isFloat <- true;
     jp.jpPos <- @jp.jpPos + 1;
-    while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-      jp.jpPos <- @jp.jpPos + 1
+    for () {
+      if (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+        jp.jpPos <- @jp.jpPos + 1;
+        continue()
+      } else ()
     }
   };
   if (@jp.jpPos < jp.jpLen) {
@@ -276,8 +285,11 @@ def jpParseNumber(jp: JsonParser): Result TmplVal String = {
         let sb = strByteAt(jp.jpSrc, @jp.jpPos);
         if (sb == 43 || sb == 45) { jp.jpPos <- @jp.jpPos + 1 }
       };
-      while (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
-        jp.jpPos <- @jp.jpPos + 1
+      for () {
+        if (@jp.jpPos < jp.jpLen && isDigitByte(strByteAt(jp.jpSrc, @jp.jpPos))) {
+          jp.jpPos <- @jp.jpPos + 1;
+          continue()
+        } else ()
       }
     }
   };
@@ -308,63 +320,64 @@ def jpParseVal(jp: JsonParser): Result TmplVal String = {
     } else if (b == 91) {
       jp.jpPos <- p + 1;
       jpSkipWs(jp);
-      let itemsRev: Cell (List TmplVal) = cell Nil;
       if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 93) {
         jp.jpPos <- @jp.jpPos + 1;
         Ok(TList(Nil))
       } else {
-        while (true) {
+        for (itemsRev: List TmplVal = Nil) {
           let v = jpParseVal(jp)?;
-          itemsRev <- Cons(v, @itemsRev);
+          let nextItems = Cons(v, itemsRev);
           jpSkipWs(jp);
           if (@jp.jpPos >= jp.jpLen) {
-            failEval("json: unterminated array")?
-          };
-          let sep = strByteAt(jp.jpSrc, @jp.jpPos);
-          if (sep == 44) {
-            jp.jpPos <- @jp.jpPos + 1
-          } else if (sep == 93) {
-            jp.jpPos <- @jp.jpPos + 1;
-            break
+            Err("json: unterminated array")
           } else {
-            failEval("json: expected ',' or ']' in array at byte " + intToStr(@jp.jpPos))?
+            let sep = strByteAt(jp.jpSrc, @jp.jpPos);
+            if (sep == 44) {
+              jp.jpPos <- @jp.jpPos + 1;
+              continue(nextItems)
+            } else if (sep == 93) {
+              jp.jpPos <- @jp.jpPos + 1;
+              Ok(TList(listRev(nextItems)))
+            } else {
+              Err("json: expected ',' or ']' in array at byte " + intToStr(@jp.jpPos))
+            }
           }
-        };
-        Ok(TList(listRev(@itemsRev)))
+        }
       }
     } else if (b == 123) {
       jp.jpPos <- p + 1;
       jpSkipWs(jp);
-      let fieldsRev: Cell (List (String, TmplVal)) = cell Nil;
       if (@jp.jpPos < jp.jpLen && strByteAt(jp.jpSrc, @jp.jpPos) == 125) {
         jp.jpPos <- @jp.jpPos + 1;
         Ok(TObj(Nil))
       } else {
-        while (true) {
+        for (fieldsRev: List (String, TmplVal) = Nil) {
           jpSkipWs(jp);
           let k = jpParseString(jp)?;
           jpSkipWs(jp);
           if (@jp.jpPos >= jp.jpLen || strByteAt(jp.jpSrc, @jp.jpPos) != 58) {
-            failEval("json: expected ':' after key '" + k + "'")?
-          };
-          jp.jpPos <- @jp.jpPos + 1;
-          let v = jpParseVal(jp)?;
-          fieldsRev <- Cons((k, v), @fieldsRev);
-          jpSkipWs(jp);
-          if (@jp.jpPos >= jp.jpLen) {
-            failEval("json: unterminated object")?
-          };
-          let sep = strByteAt(jp.jpSrc, @jp.jpPos);
-          if (sep == 44) {
-            jp.jpPos <- @jp.jpPos + 1
-          } else if (sep == 125) {
-            jp.jpPos <- @jp.jpPos + 1;
-            break
+            Err("json: expected ':' after key '" + k + "'")
           } else {
-            failEval("json: expected ',' or '}' in object at byte " + intToStr(@jp.jpPos))?
+            jp.jpPos <- @jp.jpPos + 1;
+            let v = jpParseVal(jp)?;
+            let nextFields = Cons((k, v), fieldsRev);
+            jpSkipWs(jp);
+            if (@jp.jpPos >= jp.jpLen) {
+              Err("json: unterminated object")
+            } else {
+              let sep = strByteAt(jp.jpSrc, @jp.jpPos);
+              if (sep == 44) {
+                jp.jpPos <- @jp.jpPos + 1;
+                continue(nextFields)
+              } else if (sep == 125) {
+                jp.jpPos <- @jp.jpPos + 1;
+                Ok(TObj(listRev(nextFields)))
+              } else {
+                Err("json: expected ',' or '}' in object at byte " + intToStr(@jp.jpPos))
+              }
+            }
           }
-        };
-        Ok(TObj(listRev(@fieldsRev)))
+        }
       }
     } else if (strStartsWith(strSlice(jp.jpSrc, p, jp.jpLen), "true")) {
       jp.jpPos <- p + 4;
@@ -406,16 +419,16 @@ data ExprParser {
   epEnv: List (String, TmplVal),
 }
 
-def epSkipWs(ep: ExprParser): Void = {
-  while (@ep.epPos < ep.epLen) {
-    let b = strByteAt(ep.epSrc, @ep.epPos);
-    if (b == 32 || b == 9 || b == 10 || b == 13) {
-      ep.epPos <- @ep.epPos + 1
-    } else {
-      break
-    }
+def epSkipWs(ep: ExprParser): Void =
+  for () {
+    if (@ep.epPos < ep.epLen) {
+      let b = strByteAt(ep.epSrc, @ep.epPos);
+      if (b == 32 || b == 9 || b == 10 || b == 13) {
+        ep.epPos <- @ep.epPos + 1;
+        continue()
+      } else ()
+    } else ()
   }
-}
 
 def epStartsWithOp(ep: ExprParser, op: String): Bool = {
   let p = @ep.epPos;
@@ -439,28 +452,30 @@ def epStartsWithKeyword(ep: ExprParser, kw: String): Bool = {
 def epParseString(ep: ExprParser, quoteByte: Int): Result String String = {
   ep.epPos <- @ep.epPos + 1;
   let out = bytesWithCap(32);
-  let closed = cell false;
-  while (@ep.epPos < ep.epLen) {
-    let p = @ep.epPos;
-    let b = strByteAt(ep.epSrc, p);
-    if (b == quoteByte) {
-      ep.epPos <- p + 1;
-      closed <- true;
-      break
-    } else if (b == 92 && p + 1 < ep.epLen) {
-      let nxt = strByteAt(ep.epSrc, p + 1);
-      ep.epPos <- p + 2;
-      if (nxt == 110) { bytesPushByte(out, 10) }
-      else if (nxt == 114) { bytesPushByte(out, 13) }
-      else if (nxt == 116) { bytesPushByte(out, 9) }
-      else { bytesPushByte(out, nxt) }
+  for () {
+    if (@ep.epPos < ep.epLen) {
+      let p = @ep.epPos;
+      let b = strByteAt(ep.epSrc, p);
+      if (b == quoteByte) {
+        ep.epPos <- p + 1;
+        Ok(bytesToString(out))
+      } else if (b == 92 && p + 1 < ep.epLen) {
+        let nxt = strByteAt(ep.epSrc, p + 1);
+        ep.epPos <- p + 2;
+        if (nxt == 110) { bytesPushByte(out, 10) }
+        else if (nxt == 114) { bytesPushByte(out, 13) }
+        else if (nxt == 116) { bytesPushByte(out, 9) }
+        else { bytesPushByte(out, nxt) };
+        continue()
+      } else {
+        bytesPushByte(out, b);
+        ep.epPos <- p + 1;
+        continue()
+      }
     } else {
-      bytesPushByte(out, b);
-      ep.epPos <- p + 1
+      Err("template expr: unterminated string literal in '" + ep.epSrc + "'")
     }
-  };
-  if (!@closed) Err("template expr: unterminated string literal in '" + ep.epSrc + "'")
-  else Ok(bytesToString(out))
+  }
 }
 
 def epParseAtom(ep: ExprParser): Result TmplVal String = {
@@ -486,16 +501,22 @@ def epParseAtom(ep: ExprParser): Result TmplVal String = {
     } else if (isDigitByte(b)) {
       let start = p;
       let isFlt = cell false;
-      while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
-        ep.epPos <- @ep.epPos + 1
+      for () {
+        if (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
+          ep.epPos <- @ep.epPos + 1;
+          continue()
+        } else ()
       };
       if (@ep.epPos + 1 < ep.epLen
         && strByteAt(ep.epSrc, @ep.epPos) == 46
         && isDigitByte(strByteAt(ep.epSrc, @ep.epPos + 1))) {
         isFlt <- true;
         ep.epPos <- @ep.epPos + 1;
-        while (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
-          ep.epPos <- @ep.epPos + 1
+        for () {
+          if (@ep.epPos < ep.epLen && isDigitByte(strByteAt(ep.epSrc, @ep.epPos))) {
+            ep.epPos <- @ep.epPos + 1;
+            continue()
+          } else ()
         }
       };
       let slice = strSlice(ep.epSrc, start, @ep.epPos);
@@ -521,10 +542,14 @@ def epParseAtom(ep: ExprParser): Result TmplVal String = {
       Ok(TNull)
     } else if (isAlphaByte(b) || b == 95) {
       let start = p;
-      while (@ep.epPos < ep.epLen) {
-        let c = strByteAt(ep.epSrc, @ep.epPos);
-        if (isAlphaNumByte(c) || c == 95) { ep.epPos <- @ep.epPos + 1 }
-        else { break }
+      for () {
+        if (@ep.epPos < ep.epLen) {
+          let c = strByteAt(ep.epSrc, @ep.epPos);
+          if (isAlphaNumByte(c) || c == 95) {
+            ep.epPos <- @ep.epPos + 1;
+            continue()
+          } else ()
+        } else ()
       };
       let ident = strSlice(ep.epSrc, start, @ep.epPos);
       epSkipWs(ep);
@@ -563,50 +588,60 @@ def epParseAtom(ep: ExprParser): Result TmplVal String = {
 }
 
 def epParsePostfix(ep: ExprParser): Result TmplVal String = {
-  let cur = cell (epParseAtom(ep)?);
-  while (true) {
+  let initCur = epParseAtom(ep)?;
+  for (cur = initCur) {
     epSkipWs(ep);
-    if (@ep.epPos >= ep.epLen) { break };
-    let b = strByteAt(ep.epSrc, @ep.epPos);
-    if (b == 46) {
-      ep.epPos <- @ep.epPos + 1;
-      let start = @ep.epPos;
-      while (@ep.epPos < ep.epLen) {
-        let c = strByteAt(ep.epSrc, @ep.epPos);
-        if (isAlphaNumByte(c) || c == 95 || c == 45) { ep.epPos <- @ep.epPos + 1 }
-        else { break }
-      };
-      if (@ep.epPos == start) {
-        failEval("template expr: expected field name after '.' in '" + ep.epSrc + "'")?
-      };
-      let field = strSlice(ep.epSrc, start, @ep.epPos);
-      cur <- match @cur {
-        TObj(fs) -> match lookupField(fs, field) {
-          Some(fv) -> fv,
-          None -> TNull,
-        },
-        TList(xs) if (field == "length") -> TInt(len(xs)),
-        TStr(s) if (field == "length") -> TInt(strLen(s)),
-        _ -> TNull,
-      }
-    } else if (b == 91) {
-      ep.epPos <- @ep.epPos + 1;
-      let keyVal = epParseCond(ep)?;
-      epSkipWs(ep);
-      if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 93) {
-        failEval("template expr: expected ']' in '" + ep.epSrc + "'")?
-      };
-      ep.epPos <- @ep.epPos + 1;
-      cur <- match (@cur, keyVal) {
-        (TList(xs), TInt(idx)) -> match listGetIdx(xs, idx) { Some(v) -> v, None -> TNull },
-        (TObj(fs), TStr(k)) -> match lookupField(fs, k) { Some(v) -> v, None -> TNull },
-        _ -> TNull,
-      }
+    if (@ep.epPos >= ep.epLen) {
+      Ok(cur)
     } else {
-      break
+      let b = strByteAt(ep.epSrc, @ep.epPos);
+      if (b == 46) {
+        ep.epPos <- @ep.epPos + 1;
+        let start = @ep.epPos;
+        for () {
+          if (@ep.epPos < ep.epLen) {
+            let c = strByteAt(ep.epSrc, @ep.epPos);
+            if (isAlphaNumByte(c) || c == 95 || c == 45) {
+              ep.epPos <- @ep.epPos + 1;
+              continue()
+            } else ()
+          } else ()
+        };
+        if (@ep.epPos == start) {
+          Err("template expr: expected field name after '.' in '" + ep.epSrc + "'")
+        } else {
+          let field = strSlice(ep.epSrc, start, @ep.epPos);
+          let nextCur = match cur {
+            TObj(fs) -> match lookupField(fs, field) {
+              Some(fv) -> fv,
+              None -> TNull,
+            },
+            TList(xs) if (field == "length") -> TInt(len(xs)),
+            TStr(s) if (field == "length") -> TInt(strLen(s)),
+            _ -> TNull,
+          };
+          continue(nextCur)
+        }
+      } else if (b == 91) {
+        ep.epPos <- @ep.epPos + 1;
+        let keyVal = epParseCond(ep)?;
+        epSkipWs(ep);
+        if (@ep.epPos >= ep.epLen || strByteAt(ep.epSrc, @ep.epPos) != 93) {
+          Err("template expr: expected ']' in '" + ep.epSrc + "'")
+        } else {
+          ep.epPos <- @ep.epPos + 1;
+          let nextCur = match (cur, keyVal) {
+            (TList(xs), TInt(idx)) -> match listGetIdx(xs, idx) { Some(v) -> v, None -> TNull },
+            (TObj(fs), TStr(k)) -> match lookupField(fs, k) { Some(v) -> v, None -> TNull },
+            _ -> TNull,
+          };
+          continue(nextCur)
+        }
+      } else {
+        Ok(cur)
+      }
     }
-  };
-  Ok(@cur)
+  }
 }
 
 def epParseUnary(ep: ExprParser): Result TmplVal String = {
@@ -629,176 +664,185 @@ def epParseUnary(ep: ExprParser): Result TmplVal String = {
 }
 
 def epParseMul(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseUnary(ep)?);
-  while (true) {
+  let initLhs = epParseUnary(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
-    if (@ep.epPos >= ep.epLen) { break };
-    let b = strByteAt(ep.epSrc, @ep.epPos);
-    if (b == 42 || b == 47 || b == 37) {
-      ep.epPos <- @ep.epPos + 1;
-      let rhs = epParseUnary(ep)?;
-      lhs <- match (@lhs, rhs) {
-        (TInt(a), TInt(c)) ->
-          if (b == 42) TInt(a * c)
-          else if (b == 47) {
-            if (c == 0) { failEval("template expr: division by zero")?; TInt(0) }
-            else TInt(a / c)
-          } else {
-            if (c == 0) { failEval("template expr: modulo by zero")?; TInt(0) }
-            else TInt(a % c)
-          },
-        (TFloat(a), TFloat(c)) ->
-          if (b == 42) TFloat(a * c) else TFloat(a / c),
-        (TInt(a), TFloat(c)) ->
-          if (b == 42) TFloat(intToFloat(a) * c) else TFloat(intToFloat(a) / c),
-        (TFloat(a), TInt(c)) ->
-          if (b == 42) TFloat(a * intToFloat(c)) else TFloat(a / intToFloat(c)),
-        _ -> { failEval("template expr: arithmetic operator requires numbers")?; TNull },
-      }
+    if (@ep.epPos >= ep.epLen) {
+      Ok(lhs)
     } else {
-      break
+      let b = strByteAt(ep.epSrc, @ep.epPos);
+      if (b == 42 || b == 47 || b == 37) {
+        ep.epPos <- @ep.epPos + 1;
+        let rhs = epParseUnary(ep)?;
+        let nextRes: Result TmplVal String = match (lhs, rhs) {
+          (TInt(a), TInt(c)) ->
+            if (b == 42) Ok(TInt(a * c))
+            else if (b == 47) {
+              if (c == 0) Err("template expr: division by zero")
+              else Ok(TInt(a / c))
+            } else {
+              if (c == 0) Err("template expr: modulo by zero")
+              else Ok(TInt(a % c))
+            },
+          (TFloat(a), TFloat(c)) ->
+            if (b == 42) Ok(TFloat(a * c)) else Ok(TFloat(a / c)),
+          (TInt(a), TFloat(c)) ->
+            if (b == 42) Ok(TFloat(intToFloat(a) * c)) else Ok(TFloat(intToFloat(a) / c)),
+          (TFloat(a), TInt(c)) ->
+            if (b == 42) Ok(TFloat(a * intToFloat(c))) else Ok(TFloat(a / intToFloat(c))),
+          _ -> Err("template expr: arithmetic operator requires numbers"),
+        };
+        match nextRes {
+          Ok(nextLhs) -> continue(nextLhs),
+          Err(e) -> Err(e),
+        }
+      } else {
+        Ok(lhs)
+      }
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseAdd(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseMul(ep)?);
-  while (true) {
+  let initLhs = epParseMul(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
-    if (@ep.epPos >= ep.epLen) { break };
-    let b = strByteAt(ep.epSrc, @ep.epPos);
-    if (b == 43) {
-      ep.epPos <- @ep.epPos + 1;
-      let rhs = epParseMul(ep)?;
-      lhs <- match (@lhs, rhs) {
-        (TStr(a), _) -> TStr(a + tToString(rhs)),
-        (_, TStr(c)) -> TStr(tToString(@lhs) + c),
-        (TInt(a), TInt(c)) -> TInt(a + c),
-        (TFloat(a), TFloat(c)) -> TFloat(a + c),
-        (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) + c),
-        (TFloat(a), TInt(c)) -> TFloat(a + intToFloat(c)),
-        _ -> TStr(tToString(@lhs) + tToString(rhs)),
-      }
-    } else if (b == 45) {
-      ep.epPos <- @ep.epPos + 1;
-      let rhs = epParseMul(ep)?;
-      lhs <- match (@lhs, rhs) {
-        (TInt(a), TInt(c)) -> TInt(a - c),
-        (TFloat(a), TFloat(c)) -> TFloat(a - c),
-        (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) - c),
-        (TFloat(a), TInt(c)) -> TFloat(a - intToFloat(c)),
-        _ -> { failEval("template expr: '-' requires numbers")?; TNull },
-      }
+    if (@ep.epPos >= ep.epLen) {
+      Ok(lhs)
     } else {
-      break
+      let b = strByteAt(ep.epSrc, @ep.epPos);
+      if (b == 43) {
+        ep.epPos <- @ep.epPos + 1;
+        let rhs = epParseMul(ep)?;
+        let nextLhs = match (lhs, rhs) {
+          (TStr(a), _) -> TStr(a + tToString(rhs)),
+          (_, TStr(c)) -> TStr(tToString(lhs) + c),
+          (TInt(a), TInt(c)) -> TInt(a + c),
+          (TFloat(a), TFloat(c)) -> TFloat(a + c),
+          (TInt(a), TFloat(c)) -> TFloat(intToFloat(a) + c),
+          (TFloat(a), TInt(c)) -> TFloat(a + intToFloat(c)),
+          _ -> TStr(tToString(lhs) + tToString(rhs)),
+        };
+        continue(nextLhs)
+      } else if (b == 45) {
+        ep.epPos <- @ep.epPos + 1;
+        let rhs = epParseMul(ep)?;
+        let nextRes: Result TmplVal String = match (lhs, rhs) {
+          (TInt(a), TInt(c)) -> Ok(TInt(a - c)),
+          (TFloat(a), TFloat(c)) -> Ok(TFloat(a - c)),
+          (TInt(a), TFloat(c)) -> Ok(TFloat(intToFloat(a) - c)),
+          (TFloat(a), TInt(c)) -> Ok(TFloat(a - intToFloat(c))),
+          _ -> Err("template expr: '-' requires numbers"),
+        };
+        match nextRes {
+          Ok(nextLhs) -> continue(nextLhs),
+          Err(e) -> Err(e),
+        }
+      } else {
+        Ok(lhs)
+      }
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseCmp(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseAdd(ep)?);
-  while (true) {
+  let initLhs = epParseAdd(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
     if (epStartsWithOp(ep, "<=")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseAdd(ep)?;
-      lhs <- TBool(match (@lhs, rhs) {
+      continue(TBool(match (lhs, rhs) {
         (TInt(a), TInt(c)) -> a <= c,
         (TFloat(a), TFloat(c)) -> a <= c,
         (TInt(a), TFloat(c)) -> intToFloat(a) <= c,
         (TFloat(a), TInt(c)) -> a <= intToFloat(c),
         (TStr(a), TStr(c)) -> a <= c,
         _ -> false,
-      })
+      }))
     } else if (epStartsWithOp(ep, ">=")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseAdd(ep)?;
-      lhs <- TBool(match (@lhs, rhs) {
+      continue(TBool(match (lhs, rhs) {
         (TInt(a), TInt(c)) -> a >= c,
         (TFloat(a), TFloat(c)) -> a >= c,
         (TInt(a), TFloat(c)) -> intToFloat(a) >= c,
         (TFloat(a), TInt(c)) -> a >= intToFloat(c),
         (TStr(a), TStr(c)) -> a >= c,
         _ -> false,
-      })
+      }))
     } else if (epStartsWithOp(ep, "<")) {
       ep.epPos <- @ep.epPos + 1;
       let rhs = epParseAdd(ep)?;
-      lhs <- TBool(match (@lhs, rhs) {
+      continue(TBool(match (lhs, rhs) {
         (TInt(a), TInt(c)) -> a < c,
         (TFloat(a), TFloat(c)) -> a < c,
         (TInt(a), TFloat(c)) -> intToFloat(a) < c,
         (TFloat(a), TInt(c)) -> a < intToFloat(c),
         (TStr(a), TStr(c)) -> a < c,
         _ -> false,
-      })
+      }))
     } else if (epStartsWithOp(ep, ">")) {
       ep.epPos <- @ep.epPos + 1;
       let rhs = epParseAdd(ep)?;
-      lhs <- TBool(match (@lhs, rhs) {
+      continue(TBool(match (lhs, rhs) {
         (TInt(a), TInt(c)) -> a > c,
         (TFloat(a), TFloat(c)) -> a > c,
         (TInt(a), TFloat(c)) -> intToFloat(a) > c,
         (TFloat(a), TInt(c)) -> a > intToFloat(c),
         (TStr(a), TStr(c)) -> a > c,
         _ -> false,
-      })
+      }))
     } else {
-      break
+      Ok(lhs)
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseEq(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseCmp(ep)?);
-  while (true) {
+  let initLhs = epParseCmp(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
     if (epStartsWithOp(ep, "==")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseCmp(ep)?;
-      lhs <- TBool(tEquals(@lhs, rhs))
+      continue(TBool(tEquals(lhs, rhs)))
     } else if (epStartsWithOp(ep, "!=")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseCmp(ep)?;
-      lhs <- TBool(!tEquals(@lhs, rhs))
+      continue(TBool(!tEquals(lhs, rhs)))
     } else {
-      break
+      Ok(lhs)
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseAnd(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseEq(ep)?);
-  while (true) {
+  let initLhs = epParseEq(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
     if (epStartsWithOp(ep, "&&")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseEq(ep)?;
-      lhs <- TBool(tIsTruthy(@lhs) && tIsTruthy(rhs))
+      continue(TBool(tIsTruthy(lhs) && tIsTruthy(rhs)))
     } else {
-      break
+      Ok(lhs)
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseOr(ep: ExprParser): Result TmplVal String = {
-  let lhs = cell (epParseAnd(ep)?);
-  while (true) {
+  let initLhs = epParseAnd(ep)?;
+  for (lhs = initLhs) {
     epSkipWs(ep);
     if (epStartsWithOp(ep, "||")) {
       ep.epPos <- @ep.epPos + 2;
       let rhs = epParseAnd(ep)?;
-      lhs <- TBool(tIsTruthy(@lhs) || tIsTruthy(rhs))
+      continue(TBool(tIsTruthy(lhs) || tIsTruthy(rhs)))
     } else {
-      break
+      Ok(lhs)
     }
-  };
-  Ok(@lhs)
+  }
 }
 
 def epParseCond(ep: ExprParser): Result TmplVal String = {
@@ -968,17 +1012,14 @@ def parseTuplePat(pat: String): Option (String, String) = {
   if (n >= 5 && strByteAt(t, 0) == 40 && strByteAt(t, n - 1) == 41) {
     let inner = strSlice(t, 1, n - 1);
     let inLen = strLen(inner);
-    let comma = cell (-1);
-    let i = cell 0;
-    while (@i < inLen) {
-      if (strByteAt(inner, @i) == 44) {
-        comma <- @i;
-        break
+    let comma =
+      for (i = 0) {
+        if (i < inLen) {
+          if (strByteAt(inner, i) == 44) i else continue(i + 1)
+        } else -1
       };
-      i <- @i + 1
-    };
-    if (@comma > 0) {
-      Some((strTrim(strSlice(inner, 0, @comma)), strTrim(strSlice(inner, @comma + 1, inLen))))
+    if (comma > 0) {
+      Some((strTrim(strSlice(inner, 0, comma)), strTrim(strSlice(inner, comma + 1, inLen))))
     } else None
   } else None
 }

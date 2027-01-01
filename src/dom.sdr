@@ -101,16 +101,12 @@ pub def queryIn(DomNode(pid): DomNode, sel: String): Option DomNode = {
 /// Find all elements matching CSS selector `sel` (`document.querySelectorAll`).
 pub def queryAll(sel: String): List DomNode = {
   let n = js_queryAllCount(sel);
-  let i = cell (n - 1);
-  let acc: Cell (List DomNode) = cell Nil;
-  while (@i >= 0) {
-    let raw = js_queryAllAt(sel, @i);
-    if (raw > 0) {
-      acc <- Cons(DomNode(raw), @acc)
-    };
-    i <- @i - 1
-  };
-  @acc
+  for (i = n - 1, acc: List DomNode = Nil) {
+    if (i >= 0) {
+      let raw = js_queryAllAt(sel, i);
+      continue(i - 1, if (raw > 0) Cons(DomNode(raw), acc) else acc)
+    } else acc
+  }
 }
 
 /// Create a new HTML DOM element (`document.createElement`).

@@ -71,50 +71,50 @@ pub data Document {
 /// Append HTML text content `s` to `out`, escaping `&`, `<`, and `>` in O(N).
 pub verified def escapeHtmlTextTo(out: Bytes, s: String): Void = {
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n)
-    invariant 0 <= @i && @i <= n
-    decreases n - @i
+  for (idx = 0)
+    invariant 0 <= idx && idx <= n
+    decreases n - idx
   {
-    let idx = @i;
-    let b = strByteAt(s, idx);
-    if (b == 38) {
-      bytesPushStr(out, "&amp;")
-    } else if (b == 60) {
-      bytesPushStr(out, "&lt;")
-    } else if (b == 62) {
-      bytesPushStr(out, "&gt;")
-    } else {
-      bytesPushByte(out, b)
-    };
-    i <- idx + 1
+    if (idx < n) {
+      let b = strByteAt(s, idx);
+      if (b == 38) {
+        bytesPushStr(out, "&amp;")
+      } else if (b == 60) {
+        bytesPushStr(out, "&lt;")
+      } else if (b == 62) {
+        bytesPushStr(out, "&gt;")
+      } else {
+        bytesPushByte(out, b)
+      };
+      continue(idx + 1)
+    } else ()
   }
 }
 
 /// Append HTML attribute value `s` to `out`, escaping `&`, `<`, `>`, `"`, and `'` in O(N).
 pub verified def escapeHtmlAttrTo(out: Bytes, s: String): Void = {
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n)
-    invariant 0 <= @i && @i <= n
-    decreases n - @i
+  for (idx = 0)
+    invariant 0 <= idx && idx <= n
+    decreases n - idx
   {
-    let idx = @i;
-    let b = strByteAt(s, idx);
-    if (b == 38) {
-      bytesPushStr(out, "&amp;")
-    } else if (b == 60) {
-      bytesPushStr(out, "&lt;")
-    } else if (b == 62) {
-      bytesPushStr(out, "&gt;")
-    } else if (b == 34) {
-      bytesPushStr(out, "&quot;")
-    } else if (b == 39) {
-      bytesPushStr(out, "&#39;")
-    } else {
-      bytesPushByte(out, b)
-    };
-    i <- idx + 1
+    if (idx < n) {
+      let b = strByteAt(s, idx);
+      if (b == 38) {
+        bytesPushStr(out, "&amp;")
+      } else if (b == 60) {
+        bytesPushStr(out, "&lt;")
+      } else if (b == 62) {
+        bytesPushStr(out, "&gt;")
+      } else if (b == 34) {
+        bytesPushStr(out, "&quot;")
+      } else if (b == 39) {
+        bytesPushStr(out, "&#39;")
+      } else {
+        bytesPushByte(out, b)
+      };
+      continue(idx + 1)
+    } else ()
   }
 }
 
@@ -142,23 +142,24 @@ pub def isVoidTag(tag: String): Bool =
 def escapeJsDoubleQuoted(s: String): String = {
   let n = strLen(s);
   let out = bytesWithCap(n + 8);
-  let i = cell 0;
-  while (@i < n) {
-    let b = strByteAt(s, @i);
-    if (b == 34) {
-      bytesPushStr(out, "\\\"")
-    } else if (b == 92) {
-      bytesPushStr(out, "\\\\")
-    } else if (b == 10) {
-      bytesPushStr(out, "\\n")
-    } else if (b == 13) {
-      bytesPushStr(out, "\\r")
-    } else if (b == 60) {
-      bytesPushStr(out, "\\u003c")
-    } else {
-      bytesPushByte(out, b)
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b == 34) {
+        bytesPushStr(out, "\\\"")
+      } else if (b == 92) {
+        bytesPushStr(out, "\\\\")
+      } else if (b == 10) {
+        bytesPushStr(out, "\\n")
+      } else if (b == 13) {
+        bytesPushStr(out, "\\r")
+      } else if (b == 60) {
+        bytesPushStr(out, "\\u003c")
+      } else {
+        bytesPushByte(out, b)
+      };
+      continue(i + 1)
+    } else ()
   };
   bytesToString(out)
 }

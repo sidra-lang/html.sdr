@@ -21,13 +21,12 @@ data AppState {
 }
 
 def makeItems(n: Int): List String = {
-  let i = cell 1;
-  let rev: Cell (List String) = cell Nil;
-  while (@i <= n) {
-    rev <- Cons("条目 #" + intToStr(@i), @rev);
-    i <- @i + 1
-  };
-  listRev(@rev)
+  let rev =
+    for (i = 1, acc: List String = Nil) {
+      if (i <= n) continue(i + 1, Cons("条目 #" + intToStr(i), acc))
+      else acc
+    };
+  listRev(rev)
 }
 
 def updateState(st: AppState, msg: Int): AppState =

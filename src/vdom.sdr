@@ -280,46 +280,46 @@ def patchChildList(parent: DomNode, prevCell: Cell (Vec MountedNode), nextNodes:
   let updated: Vec MountedNode = vecNew();
 
   // 1. Patch overlapping positions in place
-  let i = cell 0;
-  while (@i < common) {
-    let idx = @i;
-    match (vecGet(prev, idx), vecGet(nextNodes, idx)) {
-      (Some(oldM), Some(nextF)) -> {
-        let patched = patchFlatNode(parent, oldM, nextF, inSvg);
-        vecPush(updated, patched)
-      },
-      _ -> (),
-    };
-    i <- idx + 1
+  for (idx = 0) {
+    if (idx < common) {
+      match (vecGet(prev, idx), vecGet(nextNodes, idx)) {
+        (Some(oldM), Some(nextF)) -> {
+          let patched = patchFlatNode(parent, oldM, nextF, inSvg);
+          vecPush(updated, patched)
+        },
+        _ -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
 
   // 2. Append any newly added trailing children
-  let j = cell common;
-  while (@j < newLen) {
-    let idx = @j;
-    match vecGet(nextNodes, idx) {
-      Some(nextF) -> {
-        let mounted = mountFlatNode(nextF, inSvg);
-        appendChild(parent, mountedDomNode(mounted));
-        vecPush(updated, mounted)
-      },
-      None -> (),
-    };
-    j <- idx + 1
+  for (idx = common) {
+    if (idx < newLen) {
+      match vecGet(nextNodes, idx) {
+        Some(nextF) -> {
+          let mounted = mountFlatNode(nextF, inSvg);
+          appendChild(parent, mountedDomNode(mounted));
+          vecPush(updated, mounted)
+        },
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
 
   // 3. Remove and clean up any excess old trailing children
-  let k = cell common;
-  while (@k < oldLen) {
-    let idx = @k;
-    match vecGet(prev, idx) {
-      Some(oldM) -> {
-        removeChild(parent, mountedDomNode(oldM));
-        cleanupMounted(oldM)
-      },
-      None -> (),
-    };
-    k <- idx + 1
+  for (idx = common) {
+    if (idx < oldLen) {
+      match vecGet(prev, idx) {
+        Some(oldM) -> {
+          removeChild(parent, mountedDomNode(oldM));
+          cleanupMounted(oldM)
+        },
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
 
   prevCell <- updated
@@ -417,17 +417,20 @@ pub def mountApp(
     vecPush(@queue, m);
     if (!@flushing) {
       flushing <- true;
-      while (vecLen(@queue) > 0) {
-        let batch = @queue;
-        queue <- vecNew();
-        for item in batch {
-          let nextState = update(@stateCell, item);
-          stateCell <- nextState
-        };
-        match @mountedCell {
-          Some(mv) -> patchView(mv, view(@stateCell, @dispatchCell)),
-          None -> (),
-        }
+      for () {
+        if (vecLen(@queue) > 0) {
+          let batch = @queue;
+          queue <- vecNew();
+          for item in batch {
+            let nextState = update(@stateCell, item);
+            stateCell <- nextState
+          };
+          match @mountedCell {
+            Some(mv) -> patchView(mv, view(@stateCell, @dispatchCell)),
+            None -> (),
+          };
+          continue()
+        } else ()
       };
       flushing <- false
     }

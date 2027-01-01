@@ -25,13 +25,10 @@ def printUsage(): Void = {
 
 def collectArgs(): List String = {
   let n = argCount();
-  let i = cell (n - 1);
-  let acc: Cell (List String) = cell Nil;
-  while (@i >= 1) {
-    acc <- Cons(argAt(@i), @acc);
-    i <- @i - 1
-  };
-  @acc
+  for (i = n - 1, acc: List String = Nil) {
+    if (i >= 1) continue(i - 1, Cons(argAt(i), acc))
+    else acc
+  }
 }
 
 def loadPartialsDir(dirPath: String): Result (Map String String) String = {
@@ -54,23 +51,22 @@ def runRender(args: List String): Result Void String = {
   let partialsDir: Cell (Option String) = cell None;
   let outPath: Cell (Option String) = cell None;
 
-  let cur = cell args;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons("--data", Cons(p, rest)) -> { dataPath <- Some(p); cur <- rest },
-      Cons("--partials", Cons(p, rest)) -> { partialsDir <- Some(p); cur <- rest },
-      Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
-      Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+  for (cur = args) {
+    match cur {
+      Cons("--data", Cons(p, rest)) -> { dataPath <- Some(p); continue(rest) },
+      Cons("--partials", Cons(p, rest)) -> { partialsDir <- Some(p); continue(rest) },
+      Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); continue(rest) },
+      Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); continue(rest) },
       Cons(arg, rest) -> {
         if (strStartsWith(arg, "-")) {
           failCli("unknown option for 'render': " + arg)?
         };
         match @tplPath {
-          None -> { tplPath <- Some(arg); cur <- rest },
+          None -> { tplPath <- Some(arg); continue(rest) },
           Some(_) -> failCli("unexpected positional argument: " + arg)?,
         }
       },
-      Nil -> break,
+      Nil -> (),
     }
   };
 
@@ -101,21 +97,20 @@ def runCompile(args: List String): Result Void String = {
   let inPath: Cell (Option String) = cell None;
   let outPath: Cell (Option String) = cell None;
 
-  let cur = cell args;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
-      Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); cur <- rest },
+  for (cur = args) {
+    match cur {
+      Cons("-o", Cons(p, rest)) -> { outPath <- Some(p); continue(rest) },
+      Cons("--out", Cons(p, rest)) -> { outPath <- Some(p); continue(rest) },
       Cons(arg, rest) -> {
         if (strStartsWith(arg, "-")) {
           failCli("unknown option for 'compile': " + arg)?
         };
         match @inPath {
-          None -> { inPath <- Some(arg); cur <- rest },
+          None -> { inPath <- Some(arg); continue(rest) },
           Some(_) -> failCli("unexpected positional argument: " + arg)?,
         }
       },
-      Nil -> break,
+      Nil -> (),
     }
   };
 
